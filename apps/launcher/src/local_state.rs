@@ -103,7 +103,17 @@ pub fn database_path() -> Result<PathBuf, std::io::Error> {
             .map(|dir| dir.join("GTA6RP"))
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(target_os = "macos")]
+    fn config_dir() -> Option<PathBuf> {
+        std::env::var("HOME").ok().map(|home| {
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("GTA6RP")
+        })
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     fn config_dir() -> Option<PathBuf> {
         None
     }
