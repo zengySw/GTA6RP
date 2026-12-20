@@ -1,0 +1,179 @@
+// Settings rows and groups (prototype components/SystemLayout.tsx Group/Row)
+// and the Select control (ui/controls.tsx).
+
+import { Theme } from "../theme/tokens.slint";
+import { Ico, IconTile, Toggle, HLine, Card } from "atoms.slint";
+import { PopItem } from "topbar.slint";
+
+// Row with an icon tile, title and text. Toggle rows are switches as a whole
+// row (≥ 72px hit area); other rows host their actions on the right.
+export component Row inherits Rectangle {
+    in property <string> icon;
+    in property <string> tone: "neutral";
+    in property <string> title;
+    in property <string> text;
+    in property <bool> mono-text;
+    in property <bool> toggle;
+    in property <bool> checked;
+    in property <bool> first;
+    callback toggled();
+    min-height: 72px;
+    background: root.toggle && touch.has-hover ? #ffffff06 : transparent;
+    touch := TouchArea {
+        enabled: root.toggle;
+        clicked => {
+            root.toggled();
+        }
+    }
+    if !root.first: HLine {
+        y: 0;
+    }
+    // Toggle rows are switches as a whole row (screen readers, keyboard).
+    if root.toggle: Rectangle {
+        accessible-role: switch;
+        accessible-checked: root.checked;
+        accessible-label: root.title;
+        accessible-description: root.text;
+        accessible-action-default => {
+            root.toggled();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 16px;
+        IconTile {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            tone: root.tone;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                color: Theme.mute;
+                font-family: root.mono-text ? Theme.font-mono : Theme.font-sans;
+                font-size: root.mono-text ? Theme.text-cap : Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
+        if root.toggle: Toggle {
+            y: (parent.height - self.height) / 2;
+            checked: root.checked;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            @children
+        }
+    }
+}
+
+// Group of rows on one card, with an optional label above.
+export component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <length> top: 32px;
+    padding-top: root.top;
+    spacing: 12px;
+    if root.title != "": Text {
+        text: root.title;
+        color: Theme.mute;
+        font-size: Theme.text-small;
+        font-weight: 500;
+    }
+    Card {
+        clip: true;
+        VerticalLayout {
+            @children
+        }
+    }
+}
+
+// Select (`Select`): 40px button with a popup list.
+export component SelectBox inherits Rectangle {
+    in property <[string]> labels;
+    in property <[string]> values;
+    in property <[string]> hints;
+    // Index of the current value in `values`.
+    in property <int> index;
+    callback changed(string);
+    width: 220px;
+    height: 40px;
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    background: touch.has-hover ? Theme.night-600 : Theme.night-700;
+    accessible-role: combobox;
+    accessible-value: root.labels.length > 0 ? root.labels[root.index] : "";
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.labels.length > 0 ? root.labels[root.index] : "";
+            color: Theme.fg;
+            font-size: Theme.text-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Ico {
+            y: (parent.height - self.height) / 2;
+            name: "chevron-down";
+            size: 16px;
+            tint: Theme.mute;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 8px;
+        width: root.width;
+        Rectangle {
+            border-radius: Theme.r-card;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            background: Theme.night-800;
+            drop-shadow-offset-y: 24px;
+            drop-shadow-blur: 60px;
+            drop-shadow-color: #000000b3;
+            VerticalLayout {
+                padding: 6px;
+                for label[i] in root.labels: PopItem {
+                    text: label;
+                    selected: i == root.index;
+                    clicked => {
+                        root.changed(root.values[i]);
+                        popup.close();
+                    }
+                    if i < root.hints.length: Text {
+                        text: root.hints[i];
+                        color: Theme.mute;
+                        font-size: Theme.text-cap;
+                        vertical-alignment: center;
+                    }
+                    if i == root.index: Ico {
+                        y: (parent.height - self.height) / 2;
+                        name: "check";
+                        size: 15px;
+                        tint: Theme.coral;
+                    }
+                }
+            }
+        }
+    }
+}

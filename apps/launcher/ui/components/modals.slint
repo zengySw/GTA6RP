@@ -1,0 +1,1160 @@
+// Modals (prototype components/ModalShell.tsx + components/modals/*). Flat
+// scrim (no blur), r22 panel, Esc closes (app.slint), the safe action is the
+// default. Destructive or exit actions use `danger`, never the gradient.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, NewsItem, PlaceInfo } from "../state.slint";
+import { Ico, Chip, Photo, Thumb, Btn, IconBtn, TextLink, Toggle, Segmented, Field, HLine, PageScroll, Para } from "atoms.slint";
+
+component ModalHead inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> tone;
+    in property <string> title;
+    in property <string> text;
+    spacing: 0;
+    HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: Theme.r-ctl-lg;
+            background: Theme.tint(root.tone, 0.13);
+            Ico {
+                name: root.icon;
+                size: 22px;
+                tint: Theme.tone(root.tone);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 20px;
+        padding-right: 32px;
+        Text {
+            text: root.title;
+            color: Theme.fg;
+            font-size: Theme.text-h2;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+    if root.text != "": VerticalLayout {
+        padding-top: 8px;
+        Para {
+            text: root.text;
+            color: Theme.mute;
+            line-height: 1.625;
+        }
+    }
+}
+
+component Actions inherits HorizontalLayout {
+    padding-top: 28px;
+    spacing: 10px;
+    alignment: end;
+}
+
+// One selectable folder (radio row).
+component PlaceRow inherits Rectangle {
+    in property <PlaceInfo> p;
+    in property <bool> active;
+    in property <string> tag;
+    callback picked();
+    property <bool> blocked: root.p.reason != "";
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: root.blocked ? Theme.line : root.active ? #ff7a5999 : touch.has-hover ? Theme.line-strong : Theme.line;
+    background: root.blocked ? Theme.night-850 : root.active ? Theme.coral.with-alpha(0.07) : Theme.night-800;
+    accessible-role: radio-button;
+    accessible-checked: root.active;
+    accessible-label: root.p.path;
+    accessible-enabled: !root.blocked;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 16px;
+        if root.blocked: Ico {
+            y: (parent.height - self.height) / 2;
+            name: "ban";
+            size: 20px;
+            tint: Theme.disabled;
+        }
+        if !root.blocked: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            border-width: 2px;
+            border-color: root.active ? Theme.coral : #ffffff40;
+            if root.active: Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.coral;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.p.path;
+                    color: root.blocked ? Theme.mute : Theme.fg;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.tag != "": Chip {
+                    text: root.tag;
+                    tone: root.tag == "Рекомендуем" ? "ok" : "neutral";
+                }
+            }
+            Text {
+                text: root.blocked ? root.p.reason : root.p.kind;
+                color: root.blocked ? Theme.bad : Theme.mute;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            opacity: root.blocked ? 0.6 : 1;
+            Text {
+                text: root.p.free-text;
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 500;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: "свободно";
+                color: Theme.mute;
+                font-size: Theme.text-cap;
+                horizontal-alignment: right;
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.blocked;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+// Folder choice for install, locate and move. The first entry is the
+// suggested folder; a system folder dialog is not wired yet.
+component FolderPicker inherits VerticalLayout {
+    in property <string> current-tag;
+    in-out property <int> choice;
+    padding-top: 24px;
+    spacing: 8px;
+    for p[i] in UiState.places: PlaceRow {
+        p: p;
+        active: root.choice == i;
+        tag: i == 0 ? root.current-tag : "";
+        picked => {
+            root.choice = i;
+        }
+    }
+    Rectangle {
+        border-radius: Theme.r-ctl;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        background: browse.has-hover ? Theme.night-800 : Theme.night-850;
+        accessible-role: button;
+        accessible-label: "Выбрать другую папку…";
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 16px;
+            Ico {
+                y: (parent.height - self.height) / 2;
+                name: "folder-search";
+                size: 19px;
+                tint: Theme.coral;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: "Выбрать другую папку…";
+                    color: Theme.fg;
+                    font-size: Theme.text-body;
+                    font-weight: 500;
+                }
+                Text {
+                    text: "Откроется системное окно выбора папки";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                }
+            }
+            Ico {
+                y: (parent.height - self.height) / 2;
+                name: "app-window";
+                size: 18px;
+                tint: Theme.mute;
+            }
+        }
+        browse := TouchArea {
+            clicked => {
+                UiState.note("info", "Системный выбор папки пока недоступен", "Выберите одну из предложенных папок.");
+            }
+        }
+    }
+}
+
+// Article: flush modal with its own header photo and scroller.
+component ArticleBody inherits VerticalLayout {
+    in property <NewsItem> item;
+    in property <NewsItem> next;
+    Rectangle {
+        height: 320px;
+        clip: true;
+        Photo {
+            shot: { img: root.item.shot.img, fx: root.item.shot.fx, fy: root.item.shot.fy, zoom: min(root.item.shot.zoom, 1.3) };
+        }
+        Rectangle {
+            background: Theme.grade-card;
+        }
+        VerticalLayout {
+            x: 48px;
+            width: parent.width - 96px;
+            y: parent.height - 24px - self.preferred-height;
+            height: self.preferred-height;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Chip {
+                    text: root.item.category;
+                    tone: "brand";
+                    on-image: true;
+                }
+                Text {
+                    text: root.item.date;
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "clock";
+                    size: 14px;
+                    tint: Theme.fg-2;
+                }
+                Text {
+                    text: root.item.read-time;
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+            }
+            Para {
+                max-width: 680px;
+                text: root.item.title;
+                color: Theme.fg;
+                font-size: Theme.text-title;
+                font-weight: 700;
+                line-height: 1.12;
+            }
+        }
+    }
+    VerticalLayout {
+        // Article text is capped at 680px like the prototype (`max-w-[680px]`).
+        padding-left: 48px;
+        padding-right: max(48px, root.width - 48px - 680px);
+        padding-top: 24px;
+        padding-bottom: 36px;
+        spacing: 0;
+        Para {
+            text: root.item.excerpt;
+            font-size: Theme.text-lead;
+            line-height: 1.55;
+        }
+        if root.item.highlights.length > 0: VerticalLayout {
+            padding-top: 20px;
+            HLine { }
+            VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                for row in [0, 2]: HorizontalLayout {
+                    spacing: 32px;
+                    visible: row < root.item.highlights.length;
+                    for col in [0, 1]: HorizontalLayout {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        spacing: 12px;
+                        if row + col < root.item.highlights.length: Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.coral;
+                        }
+                        Text {
+                            text: row + col < root.item.highlights.length ? root.item.highlights[row + col] : "";
+                            color: Theme.fg;
+                            font-size: Theme.text-body;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+            HLine { }
+        }
+        VerticalLayout {
+            padding-top: 24px;
+            spacing: 16px;
+            for p in root.item.body: Para {
+                text: p;
+                font-size: Theme.text-ui;
+                line-height: 1.7;
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            HLine { }
+            HorizontalLayout {
+                padding-top: 20px;
+                spacing: 12px;
+                Text {
+                    text: "Автор: ";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.item.author;
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconBtn {
+                    size: 36px;
+                    glyph: 16px;
+                    icon: "link";
+                    label: "Скопировать ссылку";
+                    clicked => {
+                        UiState.note("success", "Ссылка скопирована", "");
+                    }
+                }
+                IconBtn {
+                    size: 36px;
+                    glyph: 16px;
+                    icon: "discord";
+                    label: "Обсудить в Discord";
+                    clicked => {
+                        UiState.note("info", "Открываем Discord", "Канал #новости");
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        background: next-touch.has-hover ? Theme.night-700 : Theme.night-800;
+        HLine {
+            y: 0;
+        }
+        HorizontalLayout {
+            padding-left: 48px;
+            padding-right: 48px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            spacing: 16px;
+            Thumb {
+                width: 80px;
+                height: 48px;
+                shot: root.next.shot;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: "Следующая статья";
+                    color: Theme.mute;
+                    font-size: Theme.text-cap;
+                }
+                Text {
+                    text: root.next.title;
+                    color: Theme.fg;
+                    font-size: Theme.text-ui;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+            }
+            Ico {
+                y: (parent.height - self.height) / 2;
+                name: "arrow-right";
+                size: 18px;
+                tint: next-touch.has-hover ? Theme.fg : Theme.mute;
+            }
+        }
+        next-touch := TouchArea {
+            clicked => {
+                UiState.open-article(root.next.idx);
+            }
+        }
+    }
+}
+
+export component Modals inherits Rectangle {
+    property <string> m: UiState.modal;
+    property <bool> flush: root.m == "article";
+    property <length> panel-w: root.m == "article" ? 880px : root.m == "install" || root.m == "move" || root.m == "locate" || root.m == "error" ? 620px : root.m == "support" ? 600px : root.m == "repair" ? 560px : root.m == "whitelist" ? 520px : 480px;
+    property <int> choice: root.m == "move" ? -1 : 0;
+    property <bool> shortcut: true;
+    property <bool> attach: true;
+    property <string> topic: "launch";
+    property <string> support-text;
+    property <string> twofa-password;
+    property <NewsItem> article: UiState.news[UiState.modal-index];
+    property <NewsItem> next-article: UiState.news[Math.mod(UiState.modal-index + 1, UiState.news.length)];
+    property <bool> shown;
+    visible: root.m != "";
+    changed m => {
+        root.choice = root.m == "move" ? -1 : 0;
+        root.support-text = root.m == "support" && UiState.modal-index == 1 ? "Игра не запускается: \{UiState.error-code} в \{UiState.error-time}. Проверка файлов не помогла." : "";
+        root.shown = false;
+        root.shown = root.m != "";
+    }
+    // Scrim.
+    Rectangle {
+        background: #07080ccc;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 200ms; }
+        TouchArea {
+            clicked => {
+                UiState.close-modal();
+            }
+        }
+    }
+    panel := Rectangle {
+        width: min(root.panel-w, root.width - 64px);
+        height: min(root.height - 64px, (root.flush ? article-body.preferred-height : content.preferred-height));
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 6px);
+        opacity: root.shown ? 1 : 0;
+        animate opacity, y { duration: Theme.pop; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        border-radius: Theme.r-modal;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        background: Theme.night-850;
+        drop-shadow-offset-y: 40px;
+        drop-shadow-blur: 120px;
+        drop-shadow-color: #000000d9;
+        clip: true;
+        TouchArea { }
+        PageScroll {
+            visible: root.flush;
+            content-height: article-body.preferred-height;
+            article-body := ArticleBody {
+                width: panel.width;
+                item: root.article;
+                next: root.next-article;
+            }
+        }
+        if root.flush: IconBtn {
+            x: parent.width - 16px - self.width;
+            y: 16px;
+            size: 36px;
+            glyph: 17px;
+            variant: "glass";
+            icon: "x";
+            label: "Закрыть статью";
+            border-radius: 18px;
+            clicked => {
+                UiState.close-modal();
+            }
+        }
+        PageScroll {
+            visible: !root.flush;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: panel.width;
+                padding: 28px;
+                if root.m == "close": VerticalLayout {
+                    ModalHead {
+                        icon: "power";
+                        tone: "neutral";
+                        title: "Закрыть DreamRP?";
+                        text: "Сейчас идёт \{UiState.phase == "downloading" ? "загрузка" : UiState.phase == "verifying" ? "проверка файлов" : "работа с файлами"}. При закрытии она встанет на паузу и продолжится при следующем запуске.";
+                    }
+                    Text {
+                        height: 16px + 38px;
+                        vertical-alignment: bottom;
+                        wrap: word-wrap;
+                        text: "Чтобы крестик всегда сворачивал окно, включите «Сворачивать при закрытии» в настройках лаунчера.";
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                    }
+                    Actions {
+                        Btn {
+                            text: "Отмена";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Свернуть";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.window-minimize();
+                            }
+                        }
+                        Btn {
+                            text: "Закрыть";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.quit-app();
+                            }
+                        }
+                    }
+                }
+                if root.m == "stopGame": VerticalLayout {
+                    ModalHead {
+                        icon: "square";
+                        tone: "bad";
+                        title: "Закрыть игру?";
+                        text: "Игра закроется сразу. Лучше выйти через меню игры — так персонаж не останется в городе посреди сцены.";
+                    }
+                    Actions {
+                        Btn {
+                            text: "Не закрывать";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Закрыть игру";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.play-action("stop-game");
+                            }
+                        }
+                    }
+                }
+                if root.m == "cancelDownload": VerticalLayout {
+                    ModalHead {
+                        icon: "x";
+                        tone: "warn";
+                        title: "Остановить загрузку?";
+                        text: "Скачанные \{UiState.done-text} удалятся, и начать придётся заново. Если нужно просто освободить сеть, поставьте загрузку на паузу.";
+                    }
+                    Actions {
+                        Btn {
+                            text: "Продолжить загрузку";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Остановить и удалить";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.play-action("cancel-download");
+                            }
+                        }
+                    }
+                }
+                if root.m == "uninstall": VerticalLayout {
+                    ModalHead {
+                        icon: "trash";
+                        tone: "bad";
+                        title: "Удалить клиент DreamRP?";
+                        text: "Удалим всё, что лаунчер установил, — \{UiState.client-size}. Аккаунт, персонажи и настройки лаунчера останутся.";
+                    }
+                    VerticalLayout {
+                        padding-top: 16px;
+                        Rectangle {
+                            border-radius: Theme.r-ctl;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            background: Theme.night-950;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                Text {
+                                    text: UiState.install-path != "" ? UiState.install-path : UiState.looked-in;
+                                    color: Theme.fg-2;
+                                    font-family: Theme.font-mono;
+                                    font-size: Theme.text-small;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Отмена";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Удалить клиент";
+                            variant: "danger";
+                            icon: "trash";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.note("info", "Удаление клиента пока недоступно", "Лаунчер ещё не управляет файлами клиента. Ничего не удалено.");
+                            }
+                        }
+                    }
+                }
+                if root.m == "twofaOff": VerticalLayout {
+                    ModalHead {
+                        icon: "shield-off";
+                        tone: "warn";
+                        title: "Выключить вход с кодом?";
+                        text: "Без кода аккаунт проще угнать: хватит одного пароля. Чтобы выключить, подтвердите паролем.";
+                    }
+                    VerticalLayout {
+                        padding-top: 20px;
+                        Field {
+                            label: "Пароль";
+                            icon: "key-round";
+                            placeholder: "Пароль от DreamRP ID";
+                            password: true;
+                            text <=> root.twofa-password;
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Оставить включённым";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Выключить";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.two-fa = false;
+                                UiState.note("warn", "Вход с кодом выключен", "Включить снова можно в профиле.");
+                            }
+                        }
+                    }
+                }
+                if root.m == "cache": VerticalLayout {
+                    ModalHead {
+                        icon: "trash";
+                        tone: "warn";
+                        title: "Очистить кэш?";
+                        text: "Удалим \{Math.round(UiState.cache-mb / 1024 * 100) / 100} ГБ временных файлов: шейдеры, превью и ресурсы серверов. Первый вход после этого будет дольше.";
+                    }
+                    Actions {
+                        Btn {
+                            text: "Отмена";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Очистить";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.clear-cache();
+                            }
+                        }
+                    }
+                }
+                if root.m == "logout": VerticalLayout {
+                    ModalHead {
+                        icon: "log-out";
+                        tone: "neutral";
+                        title: "Выйти из DreamRP?";
+                        text: "Персонажи и прогресс останутся на месте. Для следующего входа понадобится пароль.";
+                    }
+                    Actions {
+                        Btn {
+                            text: "Остаться";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Выйти";
+                            variant: "danger";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.sign-out();
+                            }
+                        }
+                    }
+                }
+                if root.m == "whitelist": VerticalLayout {
+                    ModalHead {
+                        icon: "discord";
+                        tone: "info";
+                        title: "\{UiState.servers[UiState.modal-index].name}: вход по заявке";
+                        text: "Это закрытый тест новых механик. Заявка — короткая анкета в нашем Discord. Когда её одобрят, сервер откроется здесь и придёт уведомление.";
+                    }
+                    Actions {
+                        Btn {
+                            text: "Позже";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Открыть заявку в Discord";
+                            variant: "primary";
+                            d-shape: true;
+                            icon: "discord";
+                            icon-right: "arrow-up-right";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                    }
+                }
+                if root.m == "error": VerticalLayout {
+                    ModalHead {
+                        icon: "circle-alert";
+                        tone: "bad";
+                        title: "Игра не запустилась";
+                        text: "Игровой клиент не ответил за 15 секунд (\{UiState.error-code}). Обычно помогает одно из этого:";
+                    }
+                    VerticalLayout {
+                        padding-top: 20px;
+                        spacing: 10px;
+                        for step[i] in ["Проверьте файлы клиента — это пара минут.", "Закройте программы, которые перехватывают запуск игр: оверлеи и запись экрана.", "Не помогло — напишите в поддержку, отчёт приложим сами."]: HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: Theme.night-700;
+                                Text {
+                                    text: i + 1;
+                                    color: Theme.fg-2;
+                                    font-size: Theme.text-cap;
+                                    font-weight: 600;
+                                }
+                            }
+                            Text {
+                                text: step;
+                                color: Theme.fg-2;
+                                font-size: Theme.text-body;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 20px;
+                        padding-right: -8px;
+                        Text {
+                            text: "Журнал запуска";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        TextLink {
+                            text: "Скопировать";
+                            tone: "mute";
+                            icon: "copy";
+                            clicked => {
+                                UiState.note("success", "Отчёт скопирован", "Вставьте его в обращение в поддержку.");
+                            }
+                        }
+                        TextLink {
+                            text: "Диагностика";
+                            tone: "mute";
+                            icon: "arrow-right";
+                            clicked => {
+                                UiState.go("diagnostics");
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        padding-top: 6px;
+                        Rectangle {
+                            border-radius: Theme.r-ctl;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            background: Theme.night-950;
+                            VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                for l in [
+                                    { t: "21:04:12", m: "launch  prepare session «Sunset»", e: false },
+                                    { t: "21:04:13", m: "launch  start client 1.4.3", e: false },
+                                    { t: "21:04:28", m: "launch  no response in 15000 ms · DR-1042", e: true },
+                                ]: HorizontalLayout {
+                                    height: 23px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: l.t;
+                                        color: Theme.dim;
+                                        font-family: Theme.font-mono;
+                                        font-size: Theme.text-cap;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: l.m;
+                                        color: l.e ? Theme.bad : Theme.mute;
+                                        font-family: Theme.font-mono;
+                                        font-size: Theme.text-cap;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Написать в поддержку";
+                            icon: "life-buoy";
+                            clicked => {
+                                UiState.open-modal("support", 1);
+                            }
+                        }
+                        Btn {
+                            text: "Проверить файлы";
+                            variant: "primary";
+                            d-shape: true;
+                            icon: "shield-check";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.play-action("verify");
+                            }
+                        }
+                    }
+                }
+                if root.m == "repair": VerticalLayout {
+                    ModalHead {
+                        icon: "wrench";
+                        tone: "warn";
+                        title: "Нужно восстановить 3 файла";
+                        text: "Эти файлы не совпали с подписанным манифестом. Скачаем заново только их, остальное не тронем.";
+                    }
+                    VerticalLayout {
+                        padding-top: 20px;
+                        Rectangle {
+                            border-radius: Theme.r-ctl;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            VerticalLayout {
+                                for f[i] in UiState.damaged-files: Rectangle {
+                                    height: 45px;
+                                    if i > 0: HLine {
+                                        y: 0;
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        spacing: 12px;
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 6px;
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: Theme.warn;
+                                        }
+                                        Text {
+                                            text: f.title;
+                                            color: Theme.fg-2;
+                                            font-family: Theme.font-mono;
+                                            font-size: Theme.text-small;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Text {
+                                            text: f.text;
+                                            color: Theme.mute;
+                                            font-size: Theme.text-small;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Позже";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Восстановить · 212 МБ";
+                            variant: "primary";
+                            d-shape: true;
+                            icon: "wrench";
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.play-action("repair");
+                            }
+                        }
+                    }
+                }
+                if root.m == "install" || root.m == "locate" || root.m == "move": VerticalLayout {
+                    ModalHead {
+                        icon: root.m == "move" ? "arrow-left-right" : root.m == "locate" ? "folder-open" : "download";
+                        tone: root.m == "move" ? "info" : "brand";
+                        title: root.m == "move" ? "Переместить клиент" : root.m == "locate" ? "Указать папку с клиентом" : "Установка DreamRP";
+                        text: root.m == "move" ? "Перенесём \{UiState.client-size} и проверим файлы. Пока идёт перенос, играть нельзя; отменить можно до конца копирования." : root.m == "locate" ? "Лаунчер поищет в папке файлы DreamRP и проверит их по подписанному манифесту." : "Клиент займёт \{UiState.client-size}. Лучше выбрать SSD — серверы на нём загружаются заметно быстрее.";
+                    }
+                    FolderPicker {
+                        choice <=> root.choice;
+                        current-tag: root.m == "move" ? "Текущая" : "Рекомендуем";
+                    }
+                    if root.m == "install": VerticalLayout {
+                        padding-top: 20px;
+                        HLine { }
+                        HorizontalLayout {
+                            padding-top: 16px;
+                            spacing: 16px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "≈ 15 мин при 50 МБ/с. ";
+                                    color: Theme.fg-2;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "Загрузку можно ставить на паузу.";
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+                            Rectangle {
+                                border-radius: Theme.r-thumb;
+                                background: sc.has-hover ? #ffffff0a : transparent;
+                                accessible-role: switch;
+                                accessible-checked: root.shortcut;
+                                accessible-label: "Ярлык на рабочем столе";
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 12px;
+                                    Text {
+                                        text: "Ярлык на рабочем столе";
+                                        color: Theme.fg-2;
+                                        font-size: Theme.text-small;
+                                        vertical-alignment: center;
+                                    }
+                                    Toggle {
+                                        y: (parent.height - self.height) / 2;
+                                        checked: root.shortcut;
+                                    }
+                                }
+                                sc := TouchArea {
+                                    clicked => {
+                                        root.shortcut = !root.shortcut;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Отмена";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: root.m == "move" ? "Переместить" : root.m == "locate" ? "Проверить папку" : "Установить";
+                            variant: "primary";
+                            size: "lg";
+                            d-shape: true;
+                            caps: true;
+                            icon: root.m == "install" ? "download" : "";
+                            icon-size: 18px;
+                            enabled: root.choice >= 0 && root.choice < UiState.places.length && UiState.places[root.choice].reason == "" && !(root.m == "move" && root.choice == 0);
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.choose-folder(UiState.places[root.choice].path, root.m != "move");
+                            }
+                        }
+                    }
+                }
+                if root.m == "support": VerticalLayout {
+                    ModalHead {
+                        icon: "life-buoy";
+                        tone: "info";
+                        title: "Написать в поддержку";
+                        text: "Ответ придёт на \{UiState.email-masked} и в уведомления лаунчера.";
+                    }
+                    VerticalLayout {
+                        padding-top: 24px;
+                        spacing: 20px;
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Тема";
+                                color: Theme.fg-2;
+                                font-size: Theme.text-small;
+                                font-weight: 500;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Segmented {
+                                    labels: ["Запуск и загрузка", "Аккаунт", "Игроки", "Другое"];
+                                    values: ["launch", "account", "players", "other"];
+                                    value: root.topic;
+                                    changed(v) => {
+                                        root.topic = v;
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Что случилось";
+                                color: Theme.fg-2;
+                                font-size: Theme.text-small;
+                                font-weight: 500;
+                            }
+                            Rectangle {
+                                height: 112px;
+                                border-radius: Theme.r-ctl;
+                                border-width: 1px;
+                                border-color: area.has-focus ? #ff7a59b3 : Theme.line-strong;
+                                background: Theme.night-850;
+                                if area.text == "": Text {
+                                    x: 16px;
+                                    y: 12px;
+                                    text: "Опишите, что вы делали и что пошло не так";
+                                    color: Theme.dim;
+                                    font-size: Theme.text-body;
+                                }
+                                area := TextInput {
+                                    x: 16px;
+                                    y: 12px;
+                                    width: parent.width - 32px;
+                                    height: parent.height - 24px;
+                                    text <=> root.support-text;
+                                    single-line: false;
+                                    wrap: word-wrap;
+                                    color: Theme.fg;
+                                    font-size: Theme.text-body;
+                                    accessible-label: "Что случилось";
+                                }
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.r-ctl;
+                            border-width: 1px;
+                            border-color: att.has-hover ? Theme.line-strong : Theme.line;
+                            background: Theme.night-800;
+                            accessible-role: switch;
+                            accessible-checked: root.attach;
+                            accessible-label: "Приложить отчёт диагностики";
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                spacing: 16px;
+                                Ico {
+                                    y: (parent.height - self.height) / 2;
+                                    name: "file-text";
+                                    size: 18px;
+                                    tint: Theme.mute;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: "Приложить отчёт диагностики";
+                                        color: Theme.fg;
+                                        font-size: Theme.text-body;
+                                        font-weight: 500;
+                                    }
+                                    Text {
+                                        text: "dreamrp-report.zip · 48 КБ · без паролей и токенов";
+                                        color: Theme.mute;
+                                        font-size: Theme.text-small;
+                                    }
+                                }
+                                Toggle {
+                                    y: (parent.height - self.height) / 2;
+                                    checked: root.attach;
+                                }
+                            }
+                            att := TouchArea {
+                                clicked => {
+                                    root.attach = !root.attach;
+                                }
+                            }
+                        }
+                    }
+                    Actions {
+                        Btn {
+                            text: "Отмена";
+                            variant: "ghost";
+                            clicked => {
+                                UiState.close-modal();
+                            }
+                        }
+                        Btn {
+                            text: "Отправить";
+                            variant: "primary";
+                            size: "lg";
+                            d-shape: true;
+                            caps: true;
+                            enabled: root.support-text.character-count >= 10;
+                            clicked => {
+                                UiState.close-modal();
+                                UiState.note("info", "Отправка из лаунчера ещё не подключена", "Обращение не отправлено. Напишите нам через сайт DreamRP.");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.flush: IconBtn {
+            x: parent.width - 16px - self.width;
+            y: 16px;
+            size: 32px;
+            glyph: 17px;
+            variant: "ghost";
+            icon: "x";
+            label: "Закрыть окно";
+            clicked => {
+                UiState.close-modal();
+            }
+        }
+    }
+}

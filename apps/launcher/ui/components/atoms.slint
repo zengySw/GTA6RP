@@ -1,0 +1,964 @@
+// Atoms of the «Afterglow» design system (prototype components/ui/*, viz.tsx,
+// Photo.tsx, Brand.tsx). Pages compose these; they never hard-code colours.
+
+import { Theme } from "../theme/tokens.slint";
+import { Art, Icons, Shot } from "../state.slint";
+
+// Lucide glyph tinted with `colorize`.
+export component Ico inherits Image {
+    in property <string> name;
+    in property <color> tint: Theme.fg;
+    in property <length> size: 16px;
+    source: Icons.get(root.name);
+    colorize: root.tint;
+    width: root.size;
+    height: root.size;
+    image-fit: contain;
+}
+
+// Spinner: the loader glyph turning (functional loop only).
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.coral;
+    width: root.size;
+    height: root.size;
+    Image {
+        source: Icons.get("loader");
+        colorize: root.tint;
+        width: root.size;
+        height: root.size;
+        transform-rotation: Math.mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+    }
+}
+
+// Status dot; never the only signal (always next to a word).
+export component Dot inherits Rectangle {
+    in property <string> tone: "ok";
+    in property <length> size: 8px;
+    in property <bool> ring: false;
+    width: root.size;
+    height: root.size;
+    if root.ring: Rectangle {
+        width: root.size + 6px;
+        height: root.size + 6px;
+        border-radius: self.width / 2;
+        background: Theme.tint(root.tone, 0.18);
+    }
+    Rectangle {
+        border-radius: root.size / 2;
+        background: Theme.tone(root.tone);
+    }
+}
+
+// Chip. On photographs always the solid night chip (night-950 78%).
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> tone: "neutral";
+    in property <bool> on-image: false;
+    in property <string> icon;
+    in property <bool> dot: false;
+    in property <string> dot-tone: "ok";
+    property <color> ink: root.tone == "neutral" ? Theme.fg-2 : Theme.tone(root.tone);
+    height: 24px;
+    border-radius: Theme.r-chip;
+    background: root.on-image ? #07080cc7 : root.tone == "neutral" ? #ffffff12 : Theme.tint(root.tone, 0.13);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        alignment: start;
+        if root.dot: Dot {
+            tone: root.dot-tone;
+            size: 6px;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.icon != "": Ico {
+            name: root.icon;
+            size: 12px;
+            tint: root.ink;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.text-cap;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Icon tile: rounded square, neutral or tinted by a tone.
+export component IconTile inherits Rectangle {
+    in property <string> icon;
+    in property <string> tone: "neutral";
+    in property <length> size: 36px;
+    in property <length> glyph: 17px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size >= 48px ? Theme.r-ctl-lg : Theme.r-thumb;
+    background: root.tone == "neutral" ? Theme.night-700 : Theme.tint(root.tone, 0.13);
+    Ico {
+        name: root.icon;
+        size: root.glyph;
+        tint: root.tone == "neutral" ? Theme.fg-2 : Theme.tone(root.tone);
+    }
+}
+
+// Progress bar. Solid coral or a functional colour; the gradient is reserved
+// for the dock horizon.
+export component ProgressBar inherits Rectangle {
+    in property <float> value;
+    in property <bool> scan: false;
+    in property <string> tone: "brand";
+    in property <brush> fill: Theme.tone(root.tone);
+    in property <brush> track: #ffffff14;
+    height: 4px;
+    border-radius: self.height / 2;
+    background: root.track;
+    clip: true;
+    if !root.scan: Rectangle {
+        x: 0;
+        width: parent.width * max(0, min(1, root.value));
+        border-radius: parent.height / 2;
+        background: root.fill;
+        animate width { duration: 300ms; easing: ease-out; }
+    }
+    if root.scan: Rectangle {
+        width: parent.width * 0.28;
+        x: -self.width + Math.mod(animation-tick() / 1ms, 1300) / 1300 * self.width * 4.4;
+        border-radius: parent.height / 2;
+        background: root.fill;
+    }
+}
+
+// Loading placeholder (breathing, functional loop only).
+export component Skeleton inherits Rectangle {
+    border-radius: Theme.r-thumb;
+    background: Theme.night-700;
+    opacity: 0.775 + 0.225 * Math.cos(Math.mod(animation-tick() / 1ms, 1600) / 1600 * 360deg);
+}
+
+// Inline notice: icon and a sentence, no box.
+export component Notice inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> tone: "warn";
+    in property <string> text;
+    in property <color> ink: Theme.tone(root.tone);
+    in property <length> icon-size: 14px;
+    spacing: 10px;
+    alignment: start;
+    VerticalLayout {
+        padding-top: 2px;
+        alignment: start;
+        Ico {
+            name: root.icon;
+            size: root.icon-size;
+            tint: Theme.tone(root.tone);
+        }
+    }
+    Text {
+        text: root.text;
+        color: root.ink;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+}
+
+// Callout: tinted block for an inline error/warning inside a form or card.
+export component Callout inherits Rectangle {
+    in property <string> icon;
+    in property <string> tone: "warn";
+    in property <string> title;
+    in property <string> text;
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: Theme.tint(root.tone, 0.3);
+    background: Theme.tint(root.tone, 0.07);
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            padding-top: 1px;
+            alignment: start;
+            Ico {
+                name: root.icon;
+                size: 18px;
+                tint: Theme.tone(root.tone);
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                color: Theme.fg-2;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+// Keyboard focus ring: 2px amber outline, 2px offset (`:focus-visible`).
+component FocusRing inherits Rectangle {
+    in property <bool> show;
+    in property <length> radius;
+    border-radius: root.radius + 4px;
+    border-width: root.show ? 2px : 0;
+    border-color: Theme.amber;
+}
+
+// Buttons (prototype ui/Button.tsx).
+//   primary   afterglow gradient, dark text; forward actions only
+//   secondary night-700 fill + hairline (default)
+//   glass     over photographs (solid translucent)
+//   ghost     text only: cancel, stop, back
+//   danger    destructive or exit; never D-shaped
+// `d-shape`: square-ish left, half-height round right (primary only).
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> variant: "secondary";
+    in property <string> size: "md";
+    in property <bool> d-shape: false;
+    in property <string> icon;
+    in property <string> icon-right;
+    in property <color> icon-tint: root.ink;
+    in property <color> icon-right-tint: root.ink;
+    in property <length> icon-size: root.size == "sm" ? 14px : root.size == "xl" ? 18px : 16px;
+    in property <bool> enabled: true;
+    in property <bool> caps: false;
+    in property <bool> stretch: false;
+    in property <bool> spin-icon: false;
+    in property <length> pad-x: root.size == "sm" ? 12px : root.size == "md" ? 16px : root.size == "lg" ? 20px : 28px;
+    callback clicked();
+    property <bool> hover: touch.has-hover && root.enabled;
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <bool> dead-primary: root.variant == "primary" && !root.enabled;
+    property <length> h: root.size == "sm" ? 32px : root.size == "md" ? 40px : root.size == "lg" ? 48px : 56px;
+    property <length> r: root.size == "sm" ? Theme.r-thumb : root.size == "xl" ? Theme.r-ctl-lg : Theme.r-ctl;
+    property <length> fs: root.size == "sm" ? Theme.text-small : root.size == "md" ? Theme.text-body : root.size == "lg" ? Theme.text-ui : Theme.text-lead;
+    property <color> ink: root.dead-primary ? Theme.disabled : root.variant == "primary" ? Theme.on-glow : root.variant == "ghost" ? (root.hover ? Theme.fg : Theme.fg-2) : root.variant == "danger" ? Theme.bad : Theme.fg;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    height: root.h;
+    min-width: root.h;
+    horizontal-stretch: root.stretch ? 1 : 0;
+    border-top-left-radius: root.d-shape ? root.h * 0.25 : root.r;
+    border-bottom-left-radius: root.d-shape ? root.h * 0.25 : root.r;
+    border-top-right-radius: root.d-shape ? root.h / 2 : root.r;
+    border-bottom-right-radius: root.d-shape ? root.h / 2 : root.r;
+    opacity: root.enabled || root.variant == "primary" ? 1 : 0.45;
+    background: root.dead-primary ? Theme.night-700 : root.variant == "primary" ? (root.hover ? Theme.afterglow-hi : Theme.afterglow) : root.variant == "secondary" ? (root.hover && !root.pressed ? Theme.night-600 : Theme.night-700) : root.variant == "glass" ? (root.hover ? #07080cd9 : #07080cb3) : root.variant == "ghost" ? (root.pressed ? #ffffff08 : root.hover ? #ffffff0f : transparent) : root.variant == "danger" ? (root.hover ? #ff546829 : #ff54681a) : transparent;
+    border-width: root.variant == "secondary" || root.variant == "glass" || root.variant == "danger" || root.dead-primary ? 1px : 0;
+    border-color: root.dead-primary ? Theme.line : root.variant == "glass" ? (root.hover ? #ffffff40 : #ffffff26) : root.variant == "danger" ? (root.hover ? #ff546880 : #ff54684d) : Theme.line-strong;
+    drop-shadow-offset-y: root.variant == "primary" && root.enabled ? 10px : 0;
+    drop-shadow-blur: root.variant == "primary" && root.enabled ? 30px : 0;
+    drop-shadow-color: root.variant == "primary" && root.enabled ? #ff6a5940 : transparent;
+    animate background, border-color { duration: Theme.hover; }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    FocusRing {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        show: focus.has-focus;
+        radius: root.r;
+    }
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.d-shape ? root.pad-x + (root.size == "xl" ? 4px : root.size == "lg" ? 4px : 0) : root.pad-x;
+        spacing: root.size == "sm" ? 6px : root.size == "md" ? 8px : root.size == "lg" ? 10px : 12px;
+        alignment: center;
+        if root.icon != "" && !root.spin-icon: Ico {
+            name: root.icon;
+            size: root.icon-size;
+            tint: root.icon-tint;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.spin-icon: Spinner {
+            size: root.icon-size;
+            tint: root.icon-tint;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.caps ? root.text.to-uppercase() : root.text;
+            color: root.ink;
+            font-family: root.caps ? Theme.font-display : Theme.font-sans;
+            font-size: root.caps ? Theme.text-ui : root.fs;
+            font-weight: root.variant == "primary" ? 600 : 500;
+            letter-spacing: root.caps ? 0.3px : 0;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.icon-right != "": Ico {
+            name: root.icon-right;
+            size: root.icon-size;
+            tint: root.icon-right-tint;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Square icon button (`IconButton`).
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <length> size: 40px;
+    in property <length> glyph: 18px;
+    // secondary, ghost, glass
+    in property <string> variant: "secondary";
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <color> tint: root.variant == "ghost" ? (touch.has-hover || root.active ? Theme.fg : Theme.mute) : root.variant == "glass" ? Theme.fg : (touch.has-hover || root.active ? Theme.fg : Theme.fg-2);
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    width: root.size;
+    height: root.size;
+    opacity: root.enabled ? 1 : 0.4;
+    border-radius: root.size >= 48px ? Theme.r-ctl-lg : root.size <= 32px ? Theme.r-thumb : Theme.r-ctl;
+    background: root.variant == "secondary" ? (touch.has-hover || root.active ? Theme.night-600 : Theme.night-700) : root.variant == "glass" ? (touch.has-hover ? Theme.night-950 : #07080cc7) : (touch.has-hover || root.active ? #ffffff0f : transparent);
+    border-width: root.variant == "ghost" ? 0 : 1px;
+    border-color: root.variant == "glass" ? #ffffff26 : Theme.line-strong;
+    animate background { duration: Theme.hover; }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    FocusRing {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        show: focus.has-focus;
+        radius: root.border-radius;
+    }
+    @children
+    if root.icon != "": Ico {
+        name: root.icon;
+        size: root.glyph;
+        tint: root.tint;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Inline text link with a 32px hit area.
+export component TextLink inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> icon-left;
+    // fg, coral, mute
+    in property <string> tone: "fg";
+    in property <length> font-size: Theme.text-small;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    height: 32px;
+    border-radius: Theme.r-inner;
+    background: touch.has-hover ? #ffffff0d : transparent;
+    property <color> ink: root.tone == "coral" ? (touch.has-hover ? Theme.amber : Theme.coral) : root.tone == "mute" ? (touch.has-hover ? Theme.fg : Theme.mute) : (touch.has-hover ? Theme.fg : Theme.fg-2);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        if root.icon-left != "": Ico {
+            name: root.icon-left;
+            size: 15px;
+            tint: root.ink;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: root.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        if root.icon != "": Ico {
+            name: root.icon;
+            size: 14px;
+            tint: root.ink;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Toggle visual: 40×24 track, 18px warm-white knob.
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    width: 40px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.checked ? Theme.coral : Theme.line-strong;
+    background: root.checked ? Theme.coral : Theme.night-700;
+    animate background, border-color { duration: 200ms; }
+    Rectangle {
+        x: root.checked ? 18px : 2px;
+        y: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? Theme.fg : Theme.fg-2;
+        animate x { duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+}
+
+// Segmented control: the one filter control used everywhere.
+export component Segmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <[string]> values;
+    in property <string> value;
+    callback changed(string);
+    height: 40px;
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.night-850;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 0;
+        for label[i] in root.labels: Rectangle {
+            property <bool> on: root.values[i] == root.value;
+            height: 32px;
+            border-radius: Theme.r-inner;
+            background: self.on ? Theme.night-600 : transparent;
+            accessible-role: button;
+            accessible-label: label;
+            accessible-checked: self.on;
+            accessible-action-default => {
+                root.changed(root.values[i]);
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: label;
+                    color: on || seg-touch.has-hover ? Theme.fg : Theme.mute;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+            seg-touch := TouchArea {
+                clicked => {
+                    root.changed(root.values[i]);
+                }
+            }
+        }
+    }
+}
+
+// Checkbox with a label (`Checkbox`).
+export component CheckBox inherits Rectangle {
+    in property <bool> checked;
+    in property <string> text;
+    in property <bool> error: false;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.toggled();
+    }
+    min-height: 32px;
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Theme.r-chip;
+                border-width: 1px;
+                border-color: root.checked ? Theme.coral : root.error ? #ff5468b3 : Theme.line-strong;
+                background: root.checked ? Theme.coral : Theme.night-850;
+                if root.checked: Ico {
+                    name: "check";
+                    size: 14px;
+                    tint: Theme.on-glow;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.fg-2;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
+// Text field (`TextField`): 48px, icon on the left, optional trailing slot.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> placeholder;
+    in property <string> hint;
+    in property <string> error;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in property <bool> mono: false;
+    in-out property <string> text;
+    callback accepted();
+    callback edited(string);
+    spacing: 8px;
+    alignment: start;
+    vertical-stretch: 0;
+    if root.label != "": Text {
+        text: root.label;
+        color: Theme.fg-2;
+        font-size: Theme.text-small;
+        font-weight: 500;
+    }
+    Rectangle {
+        height: 48px;
+        border-radius: Theme.r-ctl;
+        border-width: 1px;
+        border-color: input.has-focus ? #ff7a59b3 : root.error != "" ? #ff546899 : Theme.line-strong;
+        background: Theme.night-850;
+        opacity: root.enabled ? 1 : 0.6;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            if root.icon != "": Ico {
+                name: root.icon;
+                size: 18px;
+                tint: Theme.dim;
+                y: (parent.height - self.height) / 2;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                if input.text == "": Text {
+                    x: 0;
+                    width: parent.width;
+                    text: root.placeholder;
+                    color: Theme.dim;
+                    font-size: Theme.text-ui;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                input := TextInput {
+                    text <=> root.text;
+                    enabled: root.enabled;
+                    color: Theme.fg;
+                    font-size: Theme.text-ui;
+                    font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                    vertical-alignment: center;
+                    single-line: true;
+                    input-type: root.password ? InputType.password : InputType.text;
+                    selection-background-color: #ff7a5959;
+                    selection-foreground-color: Theme.fg;
+                    accessible-label: root.label != "" ? root.label : root.placeholder;
+                    accepted => {
+                        root.accepted();
+                    }
+                    edited => {
+                        root.edited(self.text);
+                    }
+                }
+            }
+            @children
+        }
+    }
+    if root.error != "" || root.hint != "": Text {
+        text: root.error != "" ? root.error : root.hint;
+        color: root.error != "" ? Theme.bad : Theme.mute;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+    }
+}
+
+// A photograph cropped by its Shot (focus + zoom) with the optional mood
+// veil. Fills its parent. Crop formula from DESIGN.md «Slint portability»:
+//   scale = max(tw/sw, th/sh) * zoom; cw = tw/scale; ch = th/scale
+//   cx = clamp(fx*sw - fx*cw, 0, sw-cw); cy = clamp(fy*sh - fy*ch, 0, sh-ch)
+export component Photo inherits Rectangle {
+    in property <Shot> shot;
+    in property <float> img-opacity: 1;
+    in property <bool> mood: true;
+    in property <float> zoom-boost: 1;
+    property <image> src: Art.pic(root.shot.img);
+    property <float> sw: root.src.width;
+    property <float> sh: root.src.height;
+    property <float> tw: max(1, root.width / 1px);
+    property <float> th: max(1, root.height / 1px);
+    property <float> scale: max(root.tw / max(1, root.sw), root.th / max(1, root.sh)) * max(1, root.shot.zoom) * root.zoom-boost;
+    property <float> cw: min(root.sw, root.tw / root.scale);
+    property <float> ch: min(root.sh, root.th / root.scale);
+    // The photo always fills the space it is given; it never sizes a layout.
+    preferred-width: 0px;
+    preferred-height: 0px;
+    min-width: 0px;
+    min-height: 0px;
+    clip: true;
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.src;
+        image-fit: fill;
+        opacity: root.img-opacity;
+        source-clip-x: max(0, min(root.sw - root.cw, root.shot.fx * root.sw - root.shot.fx * root.cw));
+        source-clip-y: max(0, min(root.sh - root.ch, root.shot.fy * root.sh - root.shot.fy * root.ch));
+        source-clip-width: root.cw;
+        source-clip-height: root.ch;
+    }
+    if root.mood && root.shot.has-mood: Rectangle {
+        background: Theme.mood-veil(root.shot.mood);
+    }
+    @children
+}
+
+// Fixed-size photo thumbnail (server list, dock picker, teasers).
+export component Thumb inherits Rectangle {
+    in property <Shot> shot;
+    in property <bool> dim: false;
+    in property <length> radius: Theme.r-thumb;
+    border-radius: root.radius;
+    background: Theme.night-700;
+    clip: true;
+    Photo {
+        shot: root.shot;
+        img-opacity: root.dim ? 0.4 : 1;
+    }
+}
+
+// Round avatar image.
+export component Avatar inherits Rectangle {
+    in property <length> size: 32px;
+    in property <color> ring-color: transparent;
+    in property <length> ring: 0px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    if root.ring > 0: Rectangle {
+        width: root.size + root.ring * 2;
+        height: root.size + root.ring * 2;
+        border-radius: self.width / 2;
+        background: root.ring-color;
+    }
+    Rectangle {
+        border-radius: root.size / 2;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Art.avatar;
+            image-fit: cover;
+        }
+    }
+}
+
+// Four-step signal glyph.
+export component SignalBars inherits Rectangle {
+    in property <int> ping;
+    property <int> level: root.ping == 0 ? 0 : root.ping < 30 ? 4 : root.ping < 40 ? 3 : root.ping < 60 ? 2 : 1;
+    property <color> c: Theme.tone(Theme.ping-tone(root.ping));
+    width: 18px;
+    height: 13px;
+    for h[i] in [4px, 7px, 10px, 13px]: Rectangle {
+        x: i * 5px;
+        y: root.height - h;
+        width: 3px;
+        height: h;
+        border-radius: 1px;
+        background: i < root.level ? root.c : #ffffff24;
+    }
+}
+
+// Capacity: players / max, amber above 90%.
+export component Capacity inherits Rectangle {
+    in property <float> value;
+    in property <bool> off: false;
+    height: 3px;
+    border-radius: 1.5px;
+    background: #ffffff14;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * min(1, root.value);
+        border-radius: 1.5px;
+        background: root.off ? #ffffff1f : root.value > 0.9 ? Theme.warn : Theme.fg;
+        opacity: root.off ? 1 : 0.7;
+    }
+}
+
+// Speed history: solid coral line over a flat coral wash (viewbox 400 × 44).
+export component Sparkline inherits Rectangle {
+    in property <string> line;
+    in property <string> fill;
+    in property <bool> muted: false;
+    height: 44px;
+    if root.fill != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 400;
+        viewbox-height: 44;
+        commands: root.fill;
+        fill: (root.muted ? Theme.mute : Theme.coral).with-alpha(0.12);
+        stroke-width: 0;
+    }
+    if root.line != "": Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 400;
+        viewbox-height: 44;
+        commands: root.line;
+        fill: transparent;
+        stroke: root.muted ? Theme.mute : Theme.coral;
+        stroke-width: 1.6px;
+    }
+}
+
+// The DreamRP mark: a «D» that is also a sun touching the horizon.
+export component Mark inherits Image {
+    in property <length> size: 28px;
+    source: Art.mark;
+    width: root.size;
+    height: root.size;
+}
+
+export component Wordmark inherits HorizontalLayout {
+    in property <length> size: 17px;
+    spacing: 0;
+    alignment: start;
+    Text {
+        text: "Dream";
+        color: Theme.fg;
+        font-family: Theme.font-display;
+        font-size: root.size;
+        font-weight: 600;
+        letter-spacing: -0.02 * root.size;
+        vertical-alignment: center;
+    }
+    Text {
+        text: "RP";
+        color: Theme.coral;
+        font-family: Theme.font-display;
+        font-size: root.size;
+        font-weight: 600;
+        letter-spacing: -0.02 * root.size;
+        vertical-alignment: center;
+    }
+}
+
+// Page title with an optional action group on the right (`PageHeader`).
+// The subtitle may start with a status dot and a bold figure.
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> sub;
+    in property <string> sub-strong;
+    in property <string> sub-dot;
+    in property <bool> sub-dot-ring;
+    spacing: 32px;
+    alignment: space-between;
+    VerticalLayout {
+        alignment: end;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            color: Theme.fg;
+            font-family: Theme.font-display;
+            font-size: Theme.text-h1;
+            font-weight: 600;
+            letter-spacing: -0.025 * Theme.text-h1;
+        }
+        if root.sub != "": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if root.sub-dot != "": Dot {
+                y: (parent.height - self.height) / 2;
+                tone: root.sub-dot;
+                size: 7px;
+                ring: root.sub-dot-ring;
+            }
+            HorizontalLayout {
+                if root.sub-strong != "": Text {
+                    text: root.sub-strong;
+                    color: Theme.fg;
+                    font-size: Theme.text-body;
+                    font-weight: 500;
+                }
+                Text {
+                    text: root.sub;
+                    color: Theme.mute;
+                    font-size: Theme.text-body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        VerticalLayout {
+            alignment: end;
+            HorizontalLayout {
+                spacing: 10px;
+                @children
+            }
+        }
+    }
+}
+
+// Small group label above a card on system pages.
+export component GroupLabel inherits HorizontalLayout {
+    in property <string> text;
+    min-height: 32px;
+    padding-bottom: 12px;
+    alignment: space-between;
+    Text {
+        text: root.text;
+        color: Theme.mute;
+        font-size: Theme.text-small;
+        font-weight: 500;
+        vertical-alignment: bottom;
+    }
+    @children
+}
+
+// Card surface (`card`): r16, hairline, night-850.
+export component Card inherits Rectangle {
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.night-850;
+}
+
+export component HLine inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+export component VLine inherits Rectangle {
+    width: 1px;
+    background: Theme.line;
+}
+
+// One scroller per page. Slint scrollbars overlay content, so `.px-page`
+// maps to plain gutter padding; this draws the thin prototype scrollbar.
+export component PageScroll inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> scroll-y <=> flick.content-y;
+    clip: true;
+    flick := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: parent.width;
+        content-height: max(parent.height, root.content-height);
+        mouse-drag-pan-enabled: false;
+        @children
+    }
+    if root.content-height > root.height + 1px: Rectangle {
+        x: root.width - 7px;
+        width: 5px;
+        height: max(32px, root.height * root.height / root.content-height);
+        y: (root.height - self.height) * (-flick.content-y) / max(1px, root.content-height - root.height);
+        border-radius: 2.5px;
+        background: #ffffff24;
+    }
+}
+
+// Wrapped paragraph with a CSS-like line-height (Slint Text has none): the
+// block height is lines × size × line-height, as in the prototype.
+export component Para {
+    in property <string> text;
+    in property <brush> color: Theme.fg-2;
+    in property <length> font-size: Theme.text-body;
+    in property <int> font-weight: 400;
+    in property <string> font-family: Theme.font-sans;
+    in property <float> line-height: 1.5;
+    in property <int> max-lines: 0;
+    in property <length> letter-spacing: 0;
+    in property <TextHorizontalAlignment> align: left;
+    property <length> natural: max(1px, t.font-metrics.ascent + Math.abs(t.font-metrics.descent));
+    property <int> lines: max(1, Math.round(t.preferred-height / root.natural));
+    preferred-width: t.preferred-width;
+    min-width: 0;
+    height: root.lines * root.font-size * root.line-height;
+    t := Text {
+        width: parent.width;
+        height: max(parent.height, root.lines * root.natural);
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+        color: root.color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        font-family: root.font-family;
+        letter-spacing: root.letter-spacing;
+        wrap: word-wrap;
+        max-lines: root.max-lines;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-alignment: root.align;
+    }
+}

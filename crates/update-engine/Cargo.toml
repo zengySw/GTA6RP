@@ -1,0 +1,23 @@
+[package]
+name = "gta6rp-update-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gta6rp-domain = { path = "../domain" }
+gta6rp-download-engine = { path = "../download-engine" }
+gta6rp-installation = { path = "../installation" }
+gta6rp-verification = { path = "../verification" }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+hex = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[lints]
+workspace = true

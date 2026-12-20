@@ -1,0 +1,17 @@
+[package]
+name = "gta6rp-verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ed25519-dalek = "3.0.0"
+gta6rp-manifest-engine = { path = "../manifest-engine" }
+getrandom = "0.2"
+hex = "0.4"
+
+[dev-dependencies]
+
+[lints]
+workspace = true

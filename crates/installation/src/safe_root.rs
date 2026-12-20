@@ -2,8 +2,9 @@
 
 use core::fmt;
 use std::{
+    collections::HashSet,
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
@@ -11,6 +12,8 @@ use std::{
 };
 
 use gta6rp_domain::path::{RelativePath, join_under};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -130,6 +133,118 @@ impl SafeRoot {
         guard.disarm();
         Ok(target)
     }
+}
+
+impl SafeRoot {
+    /// Recursively collect all regular files under a directory, recording their
+    /// relative paths from the root.
+    fn collect_local_files(
+        self: &SafeRoot,
+        dir: &Path,
+        files: &mut HashSet<RelativePath>,
+    ) -> Result<(), InstallError> {
+        for entry in fs::read_dir(dir).map_err(|error| io_error(dir, error))? {
+            let entry = entry.map_err(|error| io_error(dir, error))?;
+            let path = entry.path();
+            let metadata = entry.metadata().map_err(|error| io_error(&path, error))?;
+            if metadata.is_dir() {
+                self.collect_local_files(&path, files)?;
+            } else if metadata.is_file()
+                && let Ok(rel) = path.strip_prefix(&self.root)
+            {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if let Ok(rel_path) = RelativePath::parse(&rel_str) {
+                    files.insert(rel_path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Compute an install plan by comparing a manifest against the local
+    /// filesystem.
+    ///
+    /// For each file in the manifest, checks whether it exists locally with
+    /// the correct size and SHA-256 digest. Files missing locally or with
+    /// mismatched size/digest are marked for download. Files present locally
+    /// but not in the manifest are reported as extra.
+    ///
+    /// # Errors
+    /// Returns [`InstallError::Io`] if a local file cannot be read.
+    pub fn compute_install_plan(
+        self: &SafeRoot,
+        manifest: &gta6rp_manifest_engine::Manifest,
+    ) -> Result<InstallPlan, InstallError> {
+        let mut actions = Vec::new();
+        let mut extra_files = Vec::new();
+        let mut total_download_size: u64 = 0;
+        let mut total_action_count: u64 = 0;
+
+        // Collect all locally existing files under the root.
+        let mut local_files: std::collections::HashSet<RelativePath> =
+            std::collections::HashSet::new();
+        self.collect_local_files(&self.root, &mut local_files)?;
+
+        for manifest_file in &manifest.files {
+            let path = &manifest_file.path;
+            let target = self.resolve(path)?;
+
+            let action = if let Ok(metadata) = fs::metadata(&target) {
+                if metadata.is_file() && metadata.len() != manifest_file.size {
+                    // Size mismatch - re-download
+                    total_download_size += manifest_file.size;
+                    total_action_count += 1;
+                    InstallAction::ReDownload
+                } else if metadata.is_file() {
+                    // Size matches - verify hash
+                    let actual_data =
+                        fs::read(&target).map_err(|error| io_error(&target, error))?;
+                    let actual_hash = Sha256::digest(&actual_data);
+                    let actual_hash_hex = hex::encode(actual_hash);
+                    if actual_hash_hex == manifest_file.sha256.as_str() {
+                        // Matches - skip
+                        InstallAction::Skip
+                    } else {
+                        // Hash mismatch - re-download
+                        total_download_size += manifest_file.size;
+                        total_action_count += 1;
+                        InstallAction::ReDownload
+                    }
+                } else {
+                    // Not a regular file - download
+                    total_download_size += manifest_file.size;
+                    total_action_count += 1;
+                    InstallAction::Download
+                }
+            } else {
+                // File doesn't exist - download
+                total_download_size += manifest_file.size;
+                total_action_count += 1;
+                InstallAction::Download
+            };
+
+            local_files.remove(path);
+            actions.push(InstallPlanEntry {
+                path: path.clone(),
+                action,
+                expected_size: manifest_file.size,
+                expected_sha256: manifest_file.sha256.as_str().to_owned(),
+                url: manifest_file.download.url.as_str().to_owned(),
+            });
+        }
+
+        // Remaining local files are extra (not in manifest)
+        for path in local_files {
+            extra_files.push(path);
+        }
+
+        Ok(InstallPlan {
+            actions,
+            extra_files,
+            total_download_size,
+            total_action_count,
+        })
+    }
 
     fn reject_symlink_components(&self, target: &Path) -> Result<(), InstallError> {
         let relative = target
@@ -160,7 +275,92 @@ fn temporary_path(parent: &Path) -> PathBuf {
     parent.join(format!(".gta6rp-tmp-{}-{nanos}-{counter}", process::id()))
 }
 
-fn replace_file(source: &Path, target: &Path) -> Result<(), InstallError> {
+/// Copy a file into place without leaving a partially written file.
+///
+/// The copy goes to a temporary file in the target directory that is renamed
+/// into place, so the target never holds a partially written file. A failed
+/// copy removes the temporary file, so the target keeps its previous content
+/// and a later attempt does not mistake a partial copy for a complete one.
+pub(crate) fn copy_file_atomic(source: &Path, target: &Path) -> Result<(), InstallError> {
+    copy_file_checked(source, target, None)
+}
+
+/// Copy a file into place and check the content of the copy before it is
+/// renamed into place.
+///
+/// The digest is computed from the temporary copy, so the bytes that end up
+/// under the final name are the bytes that were checked. A source that changes
+/// between a previous check and the copy is detected, and a copy that does not
+/// match its digest is never installed.
+pub(crate) fn copy_file_checked(
+    source: &Path,
+    target: &Path,
+    expected_sha256: Option<&str>,
+) -> Result<(), InstallError> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| InstallError::EscapesRoot(target.to_path_buf()))?;
+    let temporary = temporary_path(parent);
+    let guard = TempGuard::new(temporary.clone());
+    fs::copy(source, &temporary).map_err(|error| io_error(source, error))?;
+    // The source may change while it is copied: a copy of a different size is
+    // not the file that was asked for.
+    let copied = fs::metadata(&temporary).map_err(|error| io_error(&temporary, error))?;
+    let original = fs::metadata(source).map_err(|error| io_error(source, error))?;
+    if copied.len() != original.len() {
+        return Err(InstallError::Io {
+            path: source.to_path_buf(),
+            source: io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "the file changed while it was copied: {} bytes instead of {}",
+                    copied.len(),
+                    original.len()
+                ),
+            ),
+        });
+    }
+    if let Some(expected) = expected_sha256 {
+        let actual = sha256_of(&temporary)?;
+        if actual != expected {
+            return Err(InstallError::Io {
+                path: source.to_path_buf(),
+                source: io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("the copy does not match its digest: {actual} instead of {expected}"),
+                ),
+            });
+        }
+    }
+    replace_file(&temporary, target)?;
+    guard.disarm();
+    Ok(())
+}
+
+/// The SHA-256 digest of a file.
+///
+/// The file is read in parts, so a large file does not need a buffer for the
+/// whole content.
+///
+/// # Errors
+/// Returns [`InstallError::Io`] when the file cannot be read.
+pub(crate) fn sha256_of(path: &Path) -> Result<String, InstallError> {
+    let mut file = File::open(path).map_err(|error| io_error(path, error))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| io_error(path, error))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub(crate) fn replace_file(source: &Path, target: &Path) -> Result<(), InstallError> {
     match fs::rename(source, target) {
         Ok(()) => Ok(()),
         // On Windows a rename cannot replace an existing file. Fall back to an
@@ -203,7 +403,7 @@ impl Drop for TempGuard {
     }
 }
 
-fn io_error(path: impl AsRef<Path>, error: io::Error) -> InstallError {
+pub(crate) fn io_error(path: impl AsRef<Path>, error: io::Error) -> InstallError {
     let path = path.as_ref().to_path_buf();
     match error.kind() {
         io::ErrorKind::NotFound => InstallError::NotFound(path),
@@ -256,8 +456,7 @@ fn query_free_space(path: &Path) -> Result<(u64, u64), io::Error> {
 #[allow(unsafe_code)]
 #[allow(dead_code)]
 fn query_free_space(path: &Path) -> Result<(u64, u64), io::Error> {
-    use windows::Win32::Foundation::BOOL;
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::PCWSTR};
 
     let wide_path: Vec<u16> = path
         .to_string_lossy()
@@ -267,22 +466,21 @@ fn query_free_space(path: &Path) -> Result<(u64, u64), io::Error> {
 
     let mut free_bytes_available: u64 = 0;
     let mut total_number_of_bytes: u64 = 0;
-    let mut _total_number_of_free_bytes: u64 = 0;
+    let mut total_number_of_free_bytes: u64 = 0;
 
-    let result: BOOL = unsafe {
+    // SAFETY: `wide_path` is NUL-terminated and outlives the call, and the
+    // three out pointers refer to live local variables.
+    unsafe {
         GetDiskFreeSpaceExW(
-            wide_path.as_ptr(),
-            &mut free_bytes_available,
-            &mut total_number_of_bytes,
-            &mut _total_number_of_free_bytes,
+            PCWSTR(wide_path.as_ptr()),
+            Some(&raw mut free_bytes_available),
+            Some(&raw mut total_number_of_bytes),
+            Some(&raw mut total_number_of_free_bytes),
         )
-    };
-
-    if result.as_bool() {
-        Ok((total_number_of_bytes, free_bytes_available))
-    } else {
-        Err(io::Error::last_os_error())
     }
+    .map_err(io::Error::from)?;
+
+    Ok((total_number_of_bytes, free_bytes_available))
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -389,6 +587,216 @@ impl std::error::Error for InstallError {
         match self {
             Self::Io { source, .. } => Some(source),
             _ => None,
+        }
+    }
+}
+
+/// A single journalled operation for crash recovery.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum JournalEntry {
+    /// A file was written at `path` with `size` bytes. The previous content is
+    /// kept in the backup area under `backup`, if the file existed before.
+    /// `backup_size` is the size of that backup and `backup_sha256` is its
+    /// digest, so a truncated or changed backup is detected before it is
+    /// restored over the installed file.
+    FileWritten {
+        path: RelativePath,
+        size: u64,
+        backup: Option<String>,
+        backup_size: Option<u64>,
+        backup_sha256: Option<String>,
+    },
+    /// File at `path` was deleted; the previous content is kept in the backup
+    /// area under `backup`.
+    FileDeleted { path: RelativePath, backup: String },
+}
+
+/// An append-only journal of filesystem operations for crash recovery.
+#[derive(Clone, Debug)]
+pub struct InstallJournal {
+    entries: Vec<JournalEntry>,
+    path: PathBuf,
+}
+
+impl InstallJournal {
+    /// Create a new journal at `path`.
+    ///
+    /// # Errors
+    /// Returns [`InstallError::Io`] when the journal directory cannot be
+    /// created.
+    pub fn create(path: &Path) -> Result<Self, InstallError> {
+        fs::create_dir_all(path.parent().unwrap_or(path)).map_err(|error| io_error(path, error))?;
+        Ok(Self {
+            entries: Vec::new(),
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// Append an entry to the journal and flush to disk.
+    ///
+    /// # Errors
+    /// Returns [`InstallError::Io`] when the journal cannot be written.
+    pub fn append(&mut self, entry: &JournalEntry) -> Result<(), InstallError> {
+        self.entries.push(entry.clone());
+        self.flush()
+    }
+
+    /// Flush all entries to disk as JSON.
+    ///
+    /// The journal is written to a temporary file and renamed into place, so a
+    /// crash never leaves a half-written journal behind.
+    fn flush(&self) -> Result<(), InstallError> {
+        let json =
+            serde_json::to_string_pretty(&self.entries).map_err(|error| InstallError::Io {
+                path: self.path.clone(),
+                source: io::Error::other(error.to_string()),
+            })?;
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let temporary = temporary_path(parent);
+        fs::write(&temporary, json).map_err(|error| io_error(&temporary, error))?;
+        replace_file(&temporary, &self.path)
+    }
+
+    /// Load a journal from disk.
+    ///
+    /// # Errors
+    /// Returns [`InstallError::Io`] when the journal cannot be read or parsed.
+    pub fn load(path: &Path) -> Result<Self, InstallError> {
+        let data = fs::read_to_string(path).map_err(|error| io_error(path, error))?;
+        let entries: Vec<JournalEntry> =
+            serde_json::from_str(&data).map_err(|error| InstallError::Io {
+                path: path.to_path_buf(),
+                source: io::Error::other(error.to_string()),
+            })?;
+        Ok(Self {
+            entries,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The file the journal is stored in.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Number of journaled entries.
+    #[must_use]
+    pub fn len(self: &InstallJournal) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the journal is empty.
+    #[must_use]
+    pub fn is_empty(self: &InstallJournal) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// All journaled entries.
+    #[must_use]
+    pub fn entries(self: &InstallJournal) -> &[JournalEntry] {
+        &self.entries
+    }
+}
+
+impl serde::Serialize for JournalEntry {
+    fn serialize<S>(self: &JournalEntry, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        match self {
+            JournalEntry::FileWritten {
+                path,
+                size,
+                backup,
+                backup_size,
+                backup_sha256,
+            } => {
+                let mut s = serializer.serialize_struct("FileWritten", 6)?;
+                s.serialize_field("type", "FileWritten")?;
+                s.serialize_field("path", path.as_str())?;
+                s.serialize_field("size", size)?;
+                s.serialize_field("backup", backup)?;
+                s.serialize_field("backup_size", backup_size)?;
+                s.serialize_field("backup_sha256", backup_sha256)?;
+                s.end()
+            }
+            JournalEntry::FileDeleted { path, backup } => {
+                let mut s = serializer.serialize_struct("FileDeleted", 3)?;
+                s.serialize_field("type", "FileDeleted")?;
+                s.serialize_field("path", path.as_str())?;
+                s.serialize_field("backup", backup)?;
+                s.end()
+            }
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for JournalEntry {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::IntoDeserializer;
+        #[derive(Deserialize)]
+        struct FileWritten {
+            #[serde(rename = "type")]
+            _type_field: String,
+            path: String,
+            size: u64,
+            backup: Option<String>,
+            /// Older journals do not have the size and the digest of the
+            /// backup: the checks are skipped for them.
+            #[serde(default)]
+            backup_size: Option<u64>,
+            #[serde(default)]
+            backup_sha256: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct FileDeleted {
+            #[serde(rename = "type")]
+            _type_field: String,
+            path: String,
+            backup: String,
+        }
+
+        let value = serde_json::Value::deserialize(deserializer)
+            .map_err(|e| serde::de::Error::custom(e.to_string()))?;
+        let obj = value.as_object().ok_or_else(|| {
+            serde::de::Error::invalid_type(serde::de::Unexpected::Map, &"map with 'type' field")
+        })?;
+        let type_field = obj
+            .get("type")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+
+        match type_field {
+            "FileWritten" => {
+                let data = FileWritten::deserialize(value.into_deserializer())
+                    .map_err(|e| serde::de::Error::custom(e.to_string()))?;
+                Ok(JournalEntry::FileWritten {
+                    path: RelativePath::parse(&data.path)
+                        .map_err(|e| serde::de::Error::custom(e.to_string()))?,
+                    size: data.size,
+                    backup: data.backup,
+                    backup_size: data.backup_size,
+                    backup_sha256: data.backup_sha256,
+                })
+            }
+            "FileDeleted" => {
+                let data = FileDeleted::deserialize(value.into_deserializer())
+                    .map_err(|e| serde::de::Error::custom(e.to_string()))?;
+                Ok(JournalEntry::FileDeleted {
+                    path: RelativePath::parse(&data.path)
+                        .map_err(|e| serde::de::Error::custom(e.to_string()))?,
+                    backup: data.backup,
+                })
+            }
+            other => Err(serde::de::Error::unknown_field(
+                other,
+                &["FileWritten", "FileDeleted"],
+            )),
         }
     }
 }
@@ -595,6 +1003,30 @@ mod tests {
     }
 
     #[test]
+    fn journal_entry_round_trips_all_fields() {
+        use super::JournalEntry;
+
+        let written = JournalEntry::FileWritten {
+            path: relative("launcher.exe"),
+            size: 3,
+            backup: Some("launcher.exe".to_owned()),
+            backup_size: Some(11),
+            backup_sha256: Some("a".repeat(64)),
+        };
+        let json = serde_json::to_string(&written).expect("serialize journal entry");
+        let decoded: JournalEntry = serde_json::from_str(&json).expect("deserialize journal entry");
+        assert_eq!(decoded, written);
+
+        let deleted = JournalEntry::FileDeleted {
+            path: relative("launcher.exe"),
+            backup: "launcher.exe".to_owned(),
+        };
+        let json = serde_json::to_string(&deleted).expect("serialize journal entry");
+        let decoded: JournalEntry = serde_json::from_str(&json).expect("deserialize journal entry");
+        assert_eq!(decoded, deleted);
+    }
+
+    #[test]
     fn ensure_free_space_fails_when_not_enough_space() {
         let directory = TestDir::new("freespace-not-enough");
         let result = ensure_free_space(&directory.path, u64::MAX);
@@ -602,5 +1034,66 @@ mod tests {
             result,
             Err(InstallError::InsufficientSpace { .. })
         ));
+    }
+}
+
+/// A single file entry in an install plan.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InstallAction {
+    /// File is missing locally and needs to be downloaded.
+    Download,
+    /// File exists locally but size or hash differs and needs re-download.
+    ReDownload,
+    /// File exists locally and matches the manifest; no action needed.
+    Skip,
+}
+
+/// An install plan entry for a single file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallPlanEntry {
+    /// Relative path of the file.
+    pub path: RelativePath,
+    /// Action to take for this file.
+    pub action: InstallAction,
+    /// Expected size from the manifest.
+    pub expected_size: u64,
+    /// Expected SHA-256 digest from the manifest.
+    pub expected_sha256: String,
+    /// Download URL from the manifest.
+    pub url: String,
+}
+
+/// A complete install plan comparing a manifest against the local filesystem.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallPlan {
+    /// Files that need to be downloaded or re-downloaded.
+    pub actions: Vec<InstallPlanEntry>,
+    /// Files present locally but not in the manifest (orphaned files).
+    pub extra_files: Vec<RelativePath>,
+    /// Total size of files that need to be downloaded.
+    pub total_download_size: u64,
+    /// Total number of files that need action (download or re-download).
+    pub total_action_count: u64,
+}
+
+impl InstallPlan {
+    /// Whether the plan has any actions to perform.
+    #[must_use]
+    pub fn is_empty(self: &InstallPlan) -> bool {
+        self.actions.is_empty()
+    }
+
+    /// Number of files that need to be downloaded (not skipped).
+    #[must_use]
+    pub fn download_count(self: &InstallPlan) -> u64 {
+        self.actions
+            .iter()
+            .filter(|a| {
+                matches!(
+                    a.action,
+                    InstallAction::Download | InstallAction::ReDownload
+                )
+            })
+            .count() as u64
     }
 }

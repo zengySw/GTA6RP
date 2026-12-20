@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+serde = { version = "1.0", features = ["derive"] }
 
 [lints]
 workspace = true

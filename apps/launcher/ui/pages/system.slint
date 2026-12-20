@@ -1,0 +1,1502 @@
+// Settings and Help pages share one layout with a rail (prototype
+// components/SystemLayout.tsx, pages/Settings.tsx, Diagnostics.tsx,
+// Rules.tsx, Support.tsx, About.tsx).
+
+import { AboutSlint } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Fmt } from "../state.slint";
+import { Ico, Dot, Chip, IconTile, Thumb, Btn, Segmented, ProgressBar, Mark, Wordmark, Card, HLine, VLine, PageScroll, PageHeader, GroupLabel, Para } from "../components/atoms.slint";
+import { Row, Group, SelectBox } from "../components/rows.slint";
+
+component RailItem inherits Rectangle {
+    in property <string> id;
+    in property <string> label;
+    in property <string> icon;
+    in property <string> active;
+    property <bool> on: root.active == root.id;
+    height: 40px;
+    border-radius: Theme.r-thumb;
+    background: root.on ? #ffffff12 : touch.has-hover ? #ffffff0a : transparent;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.pick();
+    }
+    function pick() {
+        if root.id == "diagnostics" || root.id == "rules" || root.id == "support" || root.id == "about" {
+            UiState.go(root.id);
+        } else {
+            UiState.section = root.id;
+            UiState.go("settings");
+        }
+    }
+    if root.on: Rectangle {
+        x: 0;
+        y: 10px;
+        width: 2px;
+        height: parent.height - 20px;
+        border-radius: 1px;
+        background: Theme.afterglow-v;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Ico {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 17px;
+            tint: root.on ? Theme.coral : touch.has-hover ? Theme.fg : Theme.mute;
+        }
+        Text {
+            text: root.label;
+            color: root.on || touch.has-hover ? Theme.fg : Theme.mute;
+            font-size: Theme.text-body;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.pick();
+        }
+    }
+}
+
+export component SystemLayout inherits Rectangle {
+    in property <length> win-w;
+    in property <string> active;
+    in property <string> title;
+    in property <string> sub;
+    in property <string> action-label;
+    in property <string> action-icon;
+    in property <string> action-icon-right;
+    callback action();
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <length> rail-w: root.gutter + (root.compact ? 204px : 228px);
+    Rectangle {
+        x: 0;
+        width: root.rail-w;
+        VerticalLayout {
+            padding-left: root.gutter;
+            padding-right: 16px;
+            padding-top: 32px;
+            spacing: 0;
+            for group[g] in [
+                { title: "Настройки", ids: ["game", "downloads", "launcher", "notifications"], labels: ["Игра", "Загрузки", "Лаунчер", "Уведомления"], icons: ["gamepad", "download", "monitor-cog", "bell"] },
+                { title: "Помощь", ids: ["diagnostics", "rules", "support", "about"], labels: ["Диагностика", "Правила", "Поддержка", "О лаунчере"], icons: ["stethoscope", "book-open", "life-buoy", "info"] },
+            ]: VerticalLayout {
+                padding-bottom: 24px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    Text {
+                        height: 24px;
+                        text: group.title;
+                        color: Theme.mute;
+                        font-size: Theme.text-cap;
+                        font-weight: 500;
+                        vertical-alignment: top;
+                    }
+                }
+                for id[i] in group.ids: RailItem {
+                    id: id;
+                    label: group.labels[i];
+                    icon: group.icons[i];
+                    active: root.active;
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+        VLine {
+            x: parent.width - 1px;
+        }
+    }
+    Rectangle {
+        x: root.rail-w;
+        width: root.width - root.rail-w;
+        PageScroll {
+            content-height: body.preferred-height;
+            HorizontalLayout {
+                width: parent.width;
+                alignment: center;
+                body := VerticalLayout {
+                    width: min(880px, parent.width);
+                    padding-left: root.compact ? 32px : 40px;
+                    padding-right: root.compact ? 32px : 40px;
+                    padding-top: 32px;
+                    padding-bottom: 40px;
+                    PageHeader {
+                        title: root.title;
+                        sub: root.sub;
+                        if root.action-label != "": Btn {
+                            text: root.action-label;
+                            icon: root.action-icon;
+                            icon-right: root.action-icon-right;
+                            clicked => {
+                                root.action();
+                            }
+                        }
+                    }
+                    @children
+                }
+            }
+        }
+    }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <brush> dot;
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.dot;
+    }
+    Text {
+        text: root.label;
+        color: Theme.mute;
+        font-size: Theme.text-small;
+    }
+    Text {
+        text: root.value;
+        color: Theme.fg-2;
+        font-size: Theme.text-small;
+    }
+}
+
+component InstallLocation inherits Card {
+    property <bool> installed: UiState.installed-version != "";
+    property <float> cache-gb: UiState.cache-mb / 1024;
+    property <float> client-gb: root.installed ? 40.5 : 0;
+    property <float> total: UiState.disk-known ? max(1, UiState.disk-total-gb) : 512;
+    property <float> free: UiState.disk-known ? UiState.disk-free-gb : 0;
+    property <float> other: UiState.disk-known ? max(0, root.total - root.free - root.client-gb - root.cache-gb) : 0;
+    property <string> path: UiState.install-path != "" ? UiState.install-path : UiState.looked-in;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 0;
+        HorizontalLayout {
+            spacing: 16px;
+            IconTile {
+                y: (parent.height - self.height) / 2;
+                size: 48px;
+                glyph: 22px;
+                icon: "hard-drive";
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.path;
+                    color: Theme.fg;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.text-body;
+                    overflow: elide;
+                }
+                Text {
+                    text: (UiState.install-path != "" ? "" : "Папка по умолчанию · ") + (UiState.disk-known ? "свободно \{Math.round(root.free)} ГБ из \{Math.round(root.total)} ГБ" : "свободное место неизвестно");
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+            Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Открыть";
+                icon: "folder-open";
+                enabled: root.installed;
+                clicked => {
+                    UiState.play-action("open-folder");
+                }
+            }
+            Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Переместить…";
+                icon: "arrow-left-right";
+                enabled: root.installed && !UiState.busy && UiState.phase != "running";
+                clicked => {
+                    UiState.open-modal("move", 0);
+                }
+            }
+        }
+        if UiState.disk-known: VerticalLayout {
+            padding-top: 24px;
+            spacing: 12px;
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: #ffffff0f;
+                clip: true;
+                HorizontalLayout {
+                    spacing: 3px;
+                    alignment: start;
+                    Rectangle {
+                        width: parent.width * (root.client-gb > 0 ? max(0.005, root.client-gb / root.total) : 0);
+                        background: Theme.coral;
+                    }
+                    Rectangle {
+                        width: parent.width * (root.cache-gb > 0 ? max(0.005, root.cache-gb / root.total) : 0);
+                        background: Theme.amber;
+                    }
+                    Rectangle {
+                        width: parent.width * min(1, root.other / root.total);
+                        background: #ffffff47;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 24px;
+                alignment: start;
+                Legend {
+                    dot: Theme.coral;
+                    label: "DreamRP";
+                    value: "\{Math.round(root.client-gb * 10) / 10} ГБ";
+                }
+                Legend {
+                    dot: Theme.amber;
+                    label: "Кэш";
+                    value: "\{Math.round(root.cache-gb * 100) / 100} ГБ";
+                }
+                Legend {
+                    dot: #ffffff47;
+                    label: "Другое";
+                    value: "\{Math.round(root.other)} ГБ";
+                }
+                Legend {
+                    dot: #ffffff1a;
+                    label: "Свободно";
+                    value: "\{Math.round(root.free)} ГБ";
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <length> win-w;
+    property <bool> installed: UiState.installed-version != "";
+    property <bool> idle: !UiState.busy && UiState.phase != "running" && root.installed;
+    SystemLayout {
+        win-w: root.win-w;
+        active: UiState.section;
+        title: UiState.section == "game" ? "Игра" : UiState.section == "downloads" ? "Загрузки и обновления" : UiState.section == "launcher" ? "Лаунчер" : "Уведомления";
+        sub: UiState.section == "game" ? "Где лежит клиент, проверка файлов и запуск" : UiState.section == "downloads" ? "Скорость, автообновление и канал версий" : UiState.section == "launcher" ? "Поведение окна, язык и автозапуск" : "О чём сообщать и как";
+        if UiState.section == "game": VerticalLayout {
+            VerticalLayout {
+                padding-top: 32px;
+                InstallLocation { }
+            }
+            Group {
+                title: "Обслуживание";
+                Row {
+                    first: true;
+                    icon: "shield-check";
+                    title: "Проверка файлов";
+                    text: "Сверяем \{UiState.total-files} файлов с подписанным манифестом. Последняя проверка \{UiState.last-verified}.";
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Проверить";
+                        enabled: root.idle;
+                        clicked => {
+                            UiState.play-action("verify");
+                            UiState.go("downloads");
+                        }
+                    }
+                }
+                Row {
+                    icon: "trash";
+                    title: "Кэш";
+                    text: UiState.cache-mb > 0 ? "Шейдеры, превью и ресурсы серверов — \{Math.round(UiState.cache-mb / 1024 * 100) / 100} ГБ." : "Кэш пуст. Он наполнится при следующем входе.";
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Очистить…";
+                        enabled: UiState.cache-mb > 0;
+                        clicked => {
+                            UiState.open-modal("cache", 0);
+                        }
+                    }
+                }
+                Row {
+                    icon: "hard-drive";
+                    tone: "bad";
+                    title: "Удалить клиент";
+                    text: "Освободит \{UiState.client-size}. Аккаунт и персонажи останутся.";
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        text: "Удалить…";
+                        variant: "danger";
+                        enabled: root.idle;
+                        clicked => {
+                            UiState.open-modal("uninstall", 0);
+                        }
+                    }
+                }
+            }
+            Group {
+                title: "Запуск";
+                Row {
+                    first: true;
+                    icon: "server";
+                    title: "Выбранный сервер";
+                    text: "На него ведёт «Играть». Сменить можно и в нижней панели.";
+                    SelectBox {
+                        y: (parent.height - self.height) / 2;
+                        labels: ["Sunset", "Midnight", "Harbor", "Coral Keys"];
+                        values: ["0", "1", "2", "3"];
+                        hints: ["Classic RP", "Classic RP", "Economy RP", "Hardcore RP"];
+                        index: min(3, UiState.selected-server);
+                        changed(v) => {
+                            UiState.select-server(v.to-float(), false);
+                        }
+                    }
+                }
+                Row {
+                    icon: "eye-off";
+                    title: "Прятать лаунчер во время игры";
+                    text: "Окно вернётся, когда вы выйдете из игры.";
+                    toggle: true;
+                    checked: UiState.hide-on-launch;
+                    toggled => {
+                        UiState.hide-on-launch = !UiState.hide-on-launch;
+                        UiState.setting-changed("hide-on-launch");
+                    }
+                }
+            }
+        }
+        if UiState.section == "downloads": VerticalLayout {
+            Group {
+                Row {
+                    first: true;
+                    icon: "gauge";
+                    title: "Ограничение скорости, МБ/с";
+                    text: "Пригодится, если сеть нужна для стрима или звонка.";
+                    Segmented {
+                        y: (parent.height - self.height) / 2;
+                        labels: ["Без лимита", "50", "20", "5"];
+                        values: ["0", "50", "20", "5"];
+                        value: UiState.speed-limit;
+                        changed(v) => {
+                            UiState.speed-limit = v;
+                            UiState.setting-changed("speed-limit");
+                        }
+                    }
+                }
+                Row {
+                    icon: "download";
+                    title: "Обновлять автоматически";
+                    text: "Скачивать и ставить обновления, как только они выходят.";
+                    toggle: true;
+                    checked: UiState.auto-update;
+                    toggled => {
+                        UiState.auto-update = !UiState.auto-update;
+                        UiState.setting-changed("auto-update");
+                    }
+                }
+                Row {
+                    icon: "monitor-up";
+                    title: "Качать в фоне";
+                    text: "Продолжать загрузку, когда лаунчер свёрнут.";
+                    toggle: true;
+                    checked: UiState.background-download;
+                    toggled => {
+                        UiState.background-download = !UiState.background-download;
+                        UiState.setting-changed("background-download");
+                    }
+                }
+            }
+            Group {
+                title: "Канал версий";
+                Row {
+                    first: true;
+                    icon: "flask";
+                    title: "Какие версии получать";
+                    text: UiState.channel == "beta" ? "Тестовые сборки выходят раньше, но могут быть нестабильны." : "Проверенные сборки. Подходит большинству игроков.";
+                    Segmented {
+                        y: (parent.height - self.height) / 2;
+                        labels: ["Стабильные", "Тестовые"];
+                        values: ["stable", "beta"];
+                        value: UiState.channel;
+                        changed(v) => {
+                            UiState.channel = v;
+                            UiState.setting-changed("channel");
+                        }
+                    }
+                }
+            }
+        }
+        if UiState.section == "launcher": VerticalLayout {
+            Group {
+                Row {
+                    first: true;
+                    icon: "languages";
+                    title: "Язык интерфейса";
+                    text: "Применится после перезапуска лаунчера.";
+                    SelectBox {
+                        y: (parent.height - self.height) / 2;
+                        labels: ["Русский", "English", "Українська"];
+                        values: ["ru", "en", "uk"];
+                        index: UiState.language == "en" ? 1 : UiState.language == "uk" ? 2 : 0;
+                        changed(v) => {
+                            if v != UiState.language {
+                                UiState.language = v;
+                                UiState.setting-changed("language");
+                                UiState.note("info", "Язык сменится после перезапуска", "");
+                            }
+                        }
+                    }
+                }
+                Row {
+                    icon: "home";
+                    title: "Открывать при запуске";
+                    text: "Какую страницу показывать первой.";
+                    Segmented {
+                        y: (parent.height - self.height) / 2;
+                        labels: ["Главная", "Серверы"];
+                        values: ["home", "servers"];
+                        value: UiState.start-page;
+                        changed(v) => {
+                            UiState.start-page = v;
+                            UiState.setting-changed("start-page");
+                        }
+                    }
+                }
+            }
+            Group {
+                title: "Окно";
+                Row {
+                    first: true;
+                    icon: "power";
+                    title: "Запускать вместе с \{UiState.os-name}";
+                    text: "Лаунчер стартует свёрнутым и проверяет обновления.";
+                    toggle: true;
+                    checked: UiState.start-with-os;
+                    toggled => {
+                        UiState.start-with-os = !UiState.start-with-os;
+                        UiState.setting-changed("start-with-os");
+                    }
+                }
+                Row {
+                    icon: "panel-bottom-close";
+                    title: "Сворачивать при закрытии";
+                    text: "Крестик сворачивает окно, а не завершает лаунчер.";
+                    toggle: true;
+                    checked: UiState.minimize-to-tray;
+                    toggled => {
+                        UiState.minimize-to-tray = !UiState.minimize-to-tray;
+                        UiState.setting-changed("minimize-to-tray");
+                    }
+                }
+            }
+        }
+        if UiState.section == "notifications": VerticalLayout {
+            Group {
+                Row {
+                    first: true;
+                    icon: "download";
+                    title: "Обновления клиента";
+                    text: "Когда выходит версия и когда установка завершена.";
+                    toggle: true;
+                    checked: UiState.notify-updates;
+                    toggled => {
+                        UiState.notify-updates = !UiState.notify-updates;
+                        UiState.setting-changed("notify-updates");
+                    }
+                }
+                Row {
+                    icon: "calendar-clock";
+                    title: "Ивенты";
+                    text: "За 15 минут до событий, о которых вы просили напомнить.";
+                    toggle: true;
+                    checked: UiState.notify-events;
+                    toggled => {
+                        UiState.notify-events = !UiState.notify-events;
+                        UiState.setting-changed("notify-events");
+                    }
+                }
+                Row {
+                    icon: "newspaper";
+                    title: "Новости";
+                    text: "Анонсы сезонов и заметки команды.";
+                    toggle: true;
+                    checked: UiState.notify-news;
+                    toggled => {
+                        UiState.notify-news = !UiState.notify-news;
+                        UiState.setting-changed("notify-news");
+                    }
+                }
+                Row {
+                    icon: "volume";
+                    title: "Звук";
+                    text: "Короткий сигнал при уведомлении.";
+                    toggle: true;
+                    checked: UiState.notify-sound;
+                    toggled => {
+                        UiState.notify-sound = !UiState.notify-sound;
+                        UiState.setting-changed("notify-sound");
+                    }
+                }
+            }
+            Group {
+                title: "Пример";
+                Row {
+                    first: true;
+                    icon: "bell";
+                    title: "Уведомления появляются над кнопкой «Играть»";
+                    text: "Обычные исчезают через 5 секунд, предупреждения с действием — только по крестику.";
+                    Btn {
+                        y: (parent.height - self.height) / 2;
+                        size: "sm";
+                        text: "Показать";
+                        clicked => {
+                            UiState.note("info", "Так выглядит уведомление", "Наведите курсор — и оно не исчезнет.");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DiagnosticsPage inherits Rectangle {
+    in property <length> win-w;
+    property <bool> running;
+    property <bool> failed: UiState.phase == "error";
+    SystemLayout {
+        win-w: root.win-w;
+        active: "diagnostics";
+        title: "Диагностика";
+        sub: "Связь, файлы и система. Отчёт поможет поддержке разобраться быстрее.";
+        if root.failed: VerticalLayout {
+            padding-top: 32px;
+            Rectangle {
+                border-radius: Theme.r-card;
+                border-width: 1px;
+                border-color: Theme.tint("bad", 0.3);
+                background: Theme.tint("bad", 0.06);
+                HorizontalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        padding-top: 2px;
+                        alignment: start;
+                        Ico {
+                            name: "circle-alert";
+                            size: 22px;
+                            tint: Theme.bad;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: start;
+                            Text {
+                                text: "Последняя ошибка · ";
+                                color: Theme.fg;
+                                font-size: Theme.text-h3;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: UiState.error-code;
+                                color: Theme.fg;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.text-h3;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: " · \{UiState.error-time}";
+                                color: Theme.fg;
+                                font-size: Theme.text-h3;
+                                font-weight: 600;
+                            }
+                        }
+                        Para {
+                            text: "Игровой клиент не ответил за 15 секунд. Строки об этом подсвечены в журнале ниже.";
+                        }
+                        HorizontalLayout {
+                            padding-top: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Btn {
+                                text: "Проверить файлы";
+                                icon: "shield-check";
+                                clicked => {
+                                    UiState.play-action("verify");
+                                }
+                            }
+                            Btn {
+                                text: "Скопировать отчёт";
+                                icon: "copy";
+                                icon-size: 15px;
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.note("success", "Отчёт скопирован", "");
+                                }
+                            }
+                            Btn {
+                                text: "Написать в поддержку";
+                                icon: "life-buoy";
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.open-modal("support", 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            Card {
+                clip: true;
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 16px;
+                        Ico {
+                            y: (parent.height - self.height) / 2;
+                            name: UiState.diag-tone == "ok" ? "circle-check" : "triangle-alert";
+                            size: 22px;
+                            tint: Theme.tone(UiState.diag-tone);
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: UiState.diag-title;
+                                color: Theme.fg;
+                                font-size: Theme.text-h3;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.running ? "Идёт проверка…" : "Проверено только что";
+                                color: Theme.mute;
+                                font-size: Theme.text-small;
+                            }
+                        }
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            text: root.running ? "Проверяем…" : "Проверить снова";
+                            icon: "refresh";
+                            icon-size: 15px;
+                            spin-icon: root.running;
+                            enabled: !root.running;
+                            clicked => {
+                                root.running = true;
+                                rerun.running = true;
+                            }
+                        }
+                        Btn {
+                            y: (parent.height - self.height) / 2;
+                            text: "Сохранить отчёт";
+                            icon: "file-down";
+                            clicked => {
+                                UiState.note("info", "Сохранение отчёта пока недоступно", "Отчёт можно скопировать из журнала ниже.");
+                            }
+                        }
+                    }
+                    HLine { }
+                    if root.running: ProgressBar {
+                        height: 2px;
+                        scan: true;
+                        track: transparent;
+                    }
+                    for pair in [0, 2, 4, 6]: HorizontalLayout {
+                        if pair > 0: HLine {
+                            width: 0;
+                        }
+                        for col in [0, 1]: Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            property <int> i: pair + col;
+                            if col == 0: VLine {
+                                x: parent.width - 1px;
+                            }
+                            if pair < 6: HLine {
+                                y: parent.height - 1px;
+                            }
+                            HorizontalLayout {
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                padding-top: 16px;
+                                padding-bottom: 16px;
+                                spacing: 14px;
+                                if i < UiState.checks.length: Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Theme.tone(UiState.checks[i].tone);
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: i < UiState.checks.length ? UiState.checks[i].name : "";
+                                        color: Theme.fg;
+                                        font-size: Theme.text-body;
+                                        font-weight: 500;
+                                    }
+                                    Text {
+                                        text: i < UiState.checks.length ? UiState.checks[i].note : "";
+                                        color: Theme.mute;
+                                        font-size: Theme.text-small;
+                                        overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: i < UiState.checks.length ? UiState.checks[i].value : "";
+                                    color: i < UiState.checks.length && UiState.checks[i].tone != "ok" ? Theme.tone(UiState.checks[i].tone) : Theme.fg;
+                                    font-family: i < UiState.checks.length && UiState.checks[i].mono ? Theme.font-mono : Theme.font-sans;
+                                    font-size: i < UiState.checks.length && UiState.checks[i].mono ? Theme.text-small : Theme.text-body;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Компьютер";
+            }
+            Card {
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 32px;
+                    for col in [0, 1]: VerticalLayout {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        for row in [0, 1, 2, 3]: Rectangle {
+                            property <int> i: row * 2 + col;
+                            height: 45px;
+                            if row < 3: HLine {
+                                y: parent.height - 1px;
+                            }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Text {
+                                    text: i < UiState.system-info.length ? UiState.system-info[i].key : "";
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: end;
+                                    Text {
+                                        text: i < UiState.system-info.length ? UiState.system-info[i].value : "";
+                                        color: Theme.fg;
+                                        font-size: Theme.text-small;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    if i < UiState.system-info.length && UiState.system-info[i].mono != "": Text {
+                                        text: UiState.system-info[i].mono;
+                                        color: Theme.fg;
+                                        font-family: Theme.font-mono;
+                                        font-size: Theme.text-cap;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Журнал";
+                HorizontalLayout {
+                    padding-right: -8px;
+                    spacing: 4px;
+                    Btn {
+                        text: "Копировать";
+                        icon: "copy";
+                        icon-size: 15px;
+                        variant: "ghost";
+                        clicked => {
+                            UiState.note("success", "Журнал скопирован", "");
+                        }
+                    }
+                    Btn {
+                        text: "Папка журналов";
+                        icon: "folder-open";
+                        icon-size: 15px;
+                        variant: "ghost";
+                        clicked => {
+                            UiState.note("info", "Открываем папку журналов", "");
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                border-radius: Theme.r-card;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.night-950;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    for l in UiState.log-lines: Rectangle {
+                        height: 23px;
+                        background: l.level == "error" ? Theme.tint("bad", 0.1) : transparent;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 16px;
+                            Text {
+                                text: l.time;
+                                color: Theme.dim;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.text-cap;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                width: 40px;
+                                text: l.level;
+                                color: l.level == "error" ? Theme.bad : l.level == "warn" ? Theme.warn : Theme.mute;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.text-cap;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: l.msg;
+                                color: l.level == "error" ? Theme.fg : Theme.fg-2;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.text-cap;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                alignment: start;
+                Chip {
+                    text: "Без личных данных";
+                }
+                Text {
+                    text: "Пароли, токены и переписка в отчёт не попадают.";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    rerun := Timer {
+        interval: 1600ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.running = false;
+            UiState.note("success", "Проверка завершена", UiState.diag-summary);
+        }
+    }
+}
+
+export component RulesPage inherits Rectangle {
+    in property <length> win-w;
+    SystemLayout {
+        win-w: root.win-w;
+        active: "rules";
+        title: "Правила";
+        sub: "Общие для всех серверов. У каждого сервера есть свои дополнения.";
+        action-label: "Полные правила";
+        action-icon-right: "arrow-up-right";
+        action => {
+            UiState.note("info", "Открываем: полные правила", "В браузере, на сайте DreamRP.");
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            Card {
+                VerticalLayout {
+                    for pair in [0, 2, 4]: HorizontalLayout {
+                        for col in [0, 1]: Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            property <int> i: pair + col;
+                            if col == 0: VLine {
+                                x: parent.width - 1px;
+                            }
+                            if pair < 4: HLine {
+                                y: parent.height - 1px;
+                            }
+                            HorizontalLayout {
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                padding-top: 20px;
+                                padding-bottom: 20px;
+                                spacing: 16px;
+                                Text {
+                                    text: i < 9 ? "0\{i + 1}" : "\{i + 1}";
+                                    color: Theme.coral;
+                                    font-family: Theme.font-mono;
+                                    font-size: Theme.text-body;
+                                    font-weight: 500;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: i < UiState.rules.length ? UiState.rules[i].title : "";
+                                        color: Theme.fg;
+                                        font-size: Theme.text-body;
+                                        font-weight: 600;
+                                    }
+                                    Para {
+                                        text: i < UiState.rules.length ? UiState.rules[i].text : "";
+                                        color: Theme.mute;
+                                        font-size: Theme.text-small;
+                                        line-height: 1.375;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Правила серверов";
+            }
+            Card {
+                VerticalLayout {
+                    for s[i] in UiState.servers: Rectangle {
+                        min-height: 64px;
+                        if i > 0: HLine {
+                            y: 0;
+                        }
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 16px;
+                            Thumb {
+                                y: (parent.height - self.height) / 2;
+                                width: 40px;
+                                height: 40px;
+                                shot: s.shot;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text {
+                                        text: s.name;
+                                        color: Theme.fg;
+                                        font-size: Theme.text-body;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                    if s.entry != "": Chip {
+                                        text: "Тест перед входом · 10 вопросов";
+                                        tone: "info";
+                                        icon: "clipboard-check";
+                                    }
+                                    if s.whitelist: Chip {
+                                        text: "Вход по заявке";
+                                        tone: "info";
+                                    }
+                                }
+                                Text {
+                                    text: s.mode;
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                }
+                            }
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Открыть";
+                                size: "sm";
+                                variant: "ghost";
+                                icon-right: "arrow-up-right";
+                                clicked => {
+                                    UiState.note("info", "Открываем: правила \{s.name}", "В браузере, на сайте DreamRP.");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {
+                height: 16px + 19px;
+                vertical-alignment: bottom;
+                text: "Правила обновлены 1 ноября. Об изменениях пишем в новостях и уведомлениях.";
+                color: Theme.mute;
+                font-size: Theme.text-small;
+            }
+        }
+    }
+}
+
+component LinkCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    in property <string> trail: "arrow-right";
+    in property <bool> tile-neutral: true;
+    callback clicked();
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+    background: touch.has-hover ? Theme.night-800 : Theme.night-850;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 16px;
+        IconTile {
+            y: (parent.height - self.height) / 2;
+            size: 40px;
+            glyph: 18px;
+            icon: root.icon;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 500;
+            }
+            Text {
+                text: root.text;
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+        Ico {
+            y: (parent.height - self.height) / 2;
+            name: root.trail;
+            size: 16px;
+            tint: touch.has-hover ? Theme.fg : Theme.mute;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SupportPage inherits Rectangle {
+    in property <length> win-w;
+    SystemLayout {
+        win-w: root.win-w;
+        active: "support";
+        title: "Поддержка";
+        sub: "Ответ придёт на \{UiState.email-masked} и в уведомления лаунчера.";
+        action-label: "Написать в поддержку";
+        action-icon: "life-buoy";
+        action => {
+            UiState.open-modal("support", 0);
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Частые проблемы";
+            }
+            VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    LinkCard {
+                        icon: "shield-check";
+                        title: "Игра не запускается";
+                        text: "Чаще всего помогает проверка файлов";
+                        clicked => {
+                            UiState.go("diagnostics");
+                        }
+                    }
+                    LinkCard {
+                        icon: "gauge";
+                        title: "Медленная загрузка";
+                        text: "Проверьте ограничение скорости и сеть";
+                        clicked => {
+                            UiState.section = "downloads";
+                            UiState.go("settings");
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    LinkCard {
+                        icon: "hard-drive";
+                        title: "Не хватает места";
+                        text: "Очистите кэш или перенесите клиент";
+                        clicked => {
+                            UiState.section = "game";
+                            UiState.go("settings");
+                        }
+                    }
+                    LinkCard {
+                        icon: "key-round";
+                        title: "Не получается войти";
+                        text: "Восстановите пароль по почте";
+                        clicked => {
+                            UiState.note("info", "Восстановление пароля", "Ссылку отправим на почту.");
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Мои обращения";
+            }
+            Card {
+                VerticalLayout {
+                    for t[i] in UiState.tickets: Rectangle {
+                        min-height: 64px;
+                        if i > 0: HLine {
+                            y: 0;
+                        }
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 16px;
+                            Text {
+                                width: 56px;
+                                text: "№\{t.id}";
+                                color: Theme.mute;
+                                font-family: Theme.font-mono;
+                                font-size: Theme.text-small;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: t.title;
+                                    color: Theme.fg;
+                                    font-size: Theme.text-body;
+                                    font-weight: 500;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: t.when;
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                }
+                            }
+                            Chip {
+                                y: (parent.height - self.height) / 2;
+                                text: t.state;
+                                tone: t.tone;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 16px;
+                spacing: 8px;
+                alignment: start;
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "circle-help";
+                    size: 15px;
+                    tint: Theme.mute;
+                }
+                Text {
+                    text: "К обращению можно приложить отчёт диагностики — без паролей и токенов.";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                }
+            }
+        }
+    }
+}
+
+export component AboutPage inherits Rectangle {
+    in property <length> win-w;
+    SystemLayout {
+        win-w: root.win-w;
+        active: "about";
+        title: "О лаунчере";
+        sub: "Версия, ссылки сообщества и лицензии";
+        VerticalLayout {
+            padding-top: 32px;
+            Card {
+                clip: true;
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding: 28px;
+                        spacing: 24px;
+                        Mark {
+                            y: (parent.height - self.height) / 2;
+                            size: 64px;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 12px;
+                            Wordmark {
+                                size: 28px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: "Лаунчер ";
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: UiState.launcher-version;
+                                    color: Theme.fg-2;
+                                    font-family: Theme.font-mono;
+                                    font-size: Theme.text-cap;
+                                    vertical-alignment: center;
+                                }
+                                Chip {
+                                    text: UiState.channel == "beta" ? "Тестовый канал" : "Стабильный канал";
+                                    tone: UiState.channel == "beta" ? "warn" : "ok";
+                                }
+                            }
+                        }
+                        if !UiState.launcher-update: Btn {
+                            y: (parent.height - self.height) / 2;
+                            text: UiState.checking-launcher ? "Проверяем…" : "Проверить обновления лаунчера";
+                            icon: "refresh";
+                            icon-size: 15px;
+                            spin-icon: UiState.checking-launcher;
+                            enabled: !UiState.checking-launcher;
+                            clicked => {
+                                UiState.check-launcher();
+                            }
+                        }
+                    }
+                    if UiState.launcher-update: Rectangle {
+                        background: Theme.tint("info", 0.06);
+                        HLine {
+                            y: 0;
+                        }
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            spacing: 16px;
+                            Ico {
+                                y: (parent.height - self.height) / 2;
+                                name: "arrow-up-circle";
+                                size: 18px;
+                                tint: Theme.info;
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: "Готов лаунчер \{UiState.launcher-next}.";
+                                    color: Theme.fg;
+                                    font-size: Theme.text-body;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: UiState.downloading-launcher ? "Загружаем обновление…" : (UiState.launcher-package-ready ? "Пакет проверен. Лаунчер перезапустится после установки." : "\{UiState.launcher-next-notes}. Пакет будет проверен по подписи.");
+                                    color: Theme.fg-2;
+                                    font-size: Theme.text-body;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: UiState.installing-launcher ? "Передаём управление…" : (UiState.downloading-launcher ? "Загружаем \{UiState.launcher-download-progress}" : (UiState.launcher-package-ready ? "Установить и перезапустить" : "Скачать обновление"));
+                                enabled: !UiState.downloading-launcher && !UiState.installing-launcher;
+                                clicked => {
+                                    if UiState.launcher-package-ready {
+                                        UiState.restart-launcher();
+                                    } else {
+                                        UiState.download-launcher();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Сообщество";
+            }
+            VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    LinkCard {
+                        icon: "globe";
+                        title: "Сайт";
+                        text: "Новости и форум";
+                        trail: "arrow-up-right";
+                        clicked => {
+                            UiState.note("info", "Открываем: Сайт", "В браузере.");
+                        }
+                    }
+                    LinkCard {
+                        icon: "discord";
+                        title: "Discord";
+                        text: "Сообщество и заявки";
+                        trail: "arrow-up-right";
+                        clicked => {
+                            UiState.note("info", "Открываем: Discord", "В браузере.");
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    LinkCard {
+                        icon: "telegram";
+                        title: "Telegram";
+                        text: "Анонсы";
+                        trail: "arrow-up-right";
+                        clicked => {
+                            UiState.note("info", "Открываем: Telegram", "В браузере.");
+                        }
+                    }
+                    LinkCard {
+                        icon: "youtube";
+                        title: "YouTube";
+                        text: "Трейлеры и стримы";
+                        trail: "arrow-up-right";
+                        clicked => {
+                            UiState.note("info", "Открываем: YouTube", "В браузере.");
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 32px;
+            GroupLabel {
+                text: "Открытые компоненты";
+            }
+            Card {
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 20px;
+                        // Slint royalty-free licence attribution: the real widget.
+                        Rectangle {
+                            width: 240px;
+                            border-radius: Theme.r-ctl;
+                            border-width: 1px;
+                            border-color: Theme.line-strong;
+                            background: Theme.night-800;
+                            clip: true;
+                            HorizontalLayout {
+                                padding: 4px;
+                                AboutSlint { }
+                            }
+                        }
+                        Para {
+                            horizontal-stretch: 1;
+                            y: (parent.height - self.height) / 2;
+                            text: "Интерфейс лаунчера построен на Slint по бесплатной лицензии для настольных приложений.";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            line-height: 1.45;
+                        }
+                    }
+                    HLine { }
+                    VerticalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        for c[i] in [
+                            { name: "Unbounded", lic: "шрифт · SIL OFL 1.1" },
+                            { name: "Onest", lic: "шрифт · SIL OFL 1.1" },
+                            { name: "JetBrains Mono", lic: "шрифт · SIL OFL 1.1" },
+                            { name: "Lucide", lic: "иконки · ISC" },
+                            { name: "Simple Icons", lic: "знаки сервисов · CC0 1.0" },
+                        ]: Rectangle {
+                            height: 44px;
+                            if i > 0: HLine {
+                                y: 0;
+                            }
+                            HorizontalLayout {
+                                Text {
+                                    text: c.name;
+                                    color: Theme.fg-2;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: c.lic;
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {
+                height: 32px + 19px;
+                vertical-alignment: bottom;
+                text: "Проект сообщества DreamRP. Все материалы в лаунчере — демонстрационные.";
+                color: Theme.mute;
+                font-size: Theme.text-small;
+            }
+        }
+    }
+}

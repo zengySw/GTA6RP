@@ -1,325 +1,261 @@
-import { ActionButton, FeedbackKind, FeedbackPanel, InfoCard, ModalDialog, NavItem, TextField } from "components.slint";
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme/tokens.slint";
+import { UiState } from "state.slint";
+import { Ico, Btn } from "components/atoms.slint";
+import { TopBar, AccountMenu, StatusMenu, NotificationsMenu } from "components/topbar.slint";
+import { PlayDock, ServerMenu, LaunchMenu } from "components/dock.slint";
+import { HomePage } from "pages/home.slint";
+import { ServersPage } from "pages/servers.slint";
+import { NewsPage } from "pages/news.slint";
+import { DownloadsPage } from "pages/downloads.slint";
+import { ProfilePage } from "pages/profile.slint";
+import { SettingsPage, DiagnosticsPage, RulesPage, SupportPage, AboutPage } from "pages/system.slint";
+import { AuthPage } from "pages/auth.slint";
+import { Modals } from "components/modals.slint";
+import { Toasts, DemoMenu } from "components/toasts.slint";
 
-export struct ServerCard {
-    name: string,
-    detail: string,
-    badge: string,
-}
+export { UiState, Fmt, Shot, ServerInfo, NewsItem, ReleaseInfo, ChangeItem, PackageInfo, CharacterInfo, DayInfo, PlaceInfo, ServiceInfo, NotificationInfo, CheckInfo, KeyValue, LogLine, TicketInfo, TextPair, ToastInfo, PlayView } from "state.slint";
 
-export struct NewsCard {
-    title: string,
-    summary: string,
-    date: string,
+// Window-wide banner under the top bar. Informative; the dock keeps actions.
+component Banner inherits Rectangle {
+    in property <string> tone;
+    in property <string> icon;
+    in property <string> strong;
+    in property <string> text;
+    in property <length> gutter;
+    height: Theme.banner-h;
+    background: Theme.tint(root.tone, 0.08);
+    HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: 12px;
+        Ico {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 16px;
+            tint: Theme.tone(root.tone);
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text {
+                text: root.strong;
+                color: Theme.fg;
+                font-size: Theme.text-small;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.text;
+                color: Theme.fg-2;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        @children
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.tint(root.tone, 0.2);
+    }
 }
 
 export component MainWindow inherits Window {
-    title: "GTA6RP Launcher";
-    preferred-width: 1280px;
-    preferred-height: 800px;
-    min-width: 960px;
-    min-height: 640px;
-    background: Theme.canvas;
+    title: "DreamRP";
+    icon: @image-url("assets/icons/app-icon.svg");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 1100px;
+    min-height: 700px;
+    background: Theme.night-950;
+    default-font-family: Theme.font-sans;
+    default-font-size: Theme.text-body;
+    // Frameless on Windows and Linux (own caption buttons); see window_chrome.rs.
+    no-frame: UiState.chrome == "custom";
+    resize-border-width: UiState.chrome == "custom" && !UiState.maximized ? 6px : 0px;
 
-    in-out property <string> selected-page: "Home";
-    in-out property <string> notice: "Preview mode: all content is sample data.";
-    in-out property <bool> dialog-open: false;
-    in property <string> fixture-state-title: "Fixture not installed";
-    in property <string> fixture-state-detail: "The separate synthetic fixture has not been selected or installed.";
-    in property <string> fixture-state-badge: "NOT INSTALLED";
-    in property <string> fixture-action-label: "Simulate fixture install";
-    in property <string> fixture-state: "NotInstalled";
-    in property <[ServerCard]> servers;
-    in property <[NewsCard]> news;
-    in property <string> account-status: "Sign in or create an account.";
-    in property <bool> account-busy: false;
-    in property <bool> account-signed-in: false;
-    in-out property <bool> account-register-mode: false;
-    in-out property <string> account-email: "";
-    in-out property <string> account-password: "";
+    property <length> gutter: Theme.gutter(self.width);
+    property <bool> banner: UiState.offline || (UiState.launcher-update && UiState.session-active);
+    property <length> page-top: Theme.bar-h + (root.banner ? Theme.banner-h : 0);
+    property <length> page-h: root.height - root.page-top - (UiState.session-active ? Theme.dock-h : 0);
 
-    callback navigate(string);
-    callback primary-action();
-    callback simulate-error();
-    callback simulate-repair();
-    callback toggle-pause();
-    callback submit-auth(string, string, bool);
-    callback sign-out();
-    navigate(page) => {
-        selected-page = page;
-        notice = "Preview mode: " + page + " actions are not connected yet.";
+    // Session clock while the game runs.
+    Timer {
+        interval: 1s;
+        running: UiState.phase == "running";
+        triggered => {
+            UiState.session-seconds += 1;
+        }
     }
 
-    HorizontalLayout {
-        spacing: 0px;
-
-        Rectangle {
-            width: 220px;
-            background: Theme.sidebar;
-            VerticalLayout {
-                padding-top: 28px;
-                padding-left: 18px;
-                padding-right: 18px;
-                spacing: 22px;
-                Text {
-                    text: "GTA6RP";
-                    color: #f2b84b;
-                    font-size: 25px;
-                    font-weight: 800;
-                }
-                Text {
-                    text: "TEST CLIENT  ·  UI PREVIEW";
-                    color: #8b9198;
-                    font-size: 10px;
-                    letter-spacing: 1px;
-                }
-                VerticalLayout {
-                    spacing: 6px;
-                    for page in ["Home", "Play", "Servers", "Downloads", "News", "Account", "Settings", "Diagnostics", "About"]: NavItem {
-                        label: page;
-                        selected: page == selected-page;
-                        activated => { navigate(page); }
-                    }
-                }
-                Rectangle { height: 1px; background: #303337; }
-                Text {
-                    text: "Fixture mode\nGTA VI is not supported";
-                    color: #8b9198;
-                    font-size: 11px;
-                }
-                Rectangle { }
-                Text {
-                    text: "BUILD 0.1.0 · UI PREVIEW";
-                    color: #676e75;
-                    font-size: 9px;
-                    letter-spacing: 1px;
-                }
-            }
+    // Countdown of the sample season event.
+    Timer {
+        interval: 1s;
+        running: UiState.page == "home" && UiState.session-active && UiState.event-left > 0;
+        triggered => {
+            UiState.event-left -= 1;
         }
+    }
 
-        VerticalLayout {
-            padding-top: 25px;
-            padding-left: 32px;
-            padding-right: 32px;
-            spacing: Theme.gap-section;
-
-            HorizontalLayout {
-                height: 42px;
-                Text {
-                    text: selected-page;
-                    color: #f5f3ee;
-                    font-size: Theme.type-heading;
-                    font-weight: 700;
-                    vertical-alignment: center;
+    // Esc closes the open popover, then the modal.
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if UiState.menu != "" {
+                    UiState.menu = "";
+                    return accept;
                 }
-                Rectangle { }
-                Text {
-                    text: account-signed-in ? "ACCOUNT CONNECTED · FIXTURE PREVIEW" : "FIXTURE PREVIEW";
-                    color: #a9afb5;
-                    font-size: 11px;
-                    vertical-alignment: center;
+                if UiState.modal != "" {
+                    UiState.close-modal();
+                    return accept;
                 }
             }
+            reject
+        }
+    }
 
-            ScrollView {
-                vertical-stretch: 1;
-                horizontal-scrollbar-policy: always-off;
+    // Page frame.
+    Rectangle {
+        y: root.page-top;
+        height: root.page-h;
+        background: Theme.night-900;
+        clip: true;
+        if UiState.session-active && UiState.page == "home": HomePage {
+            win-w: root.width;
+            win-h: root.height;
+        }
+        if UiState.session-active && UiState.page == "servers": ServersPage {
+            win-w: root.width;
+            win-h: root.height;
+        }
+        if UiState.session-active && UiState.page == "news": NewsPage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "downloads": DownloadsPage {
+            win-w: root.width;
+            win-h: root.height;
+        }
+        if UiState.session-active && UiState.page == "profile": ProfilePage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "settings": SettingsPage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "diagnostics": DiagnosticsPage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "rules": RulesPage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "support": SupportPage {
+            win-w: root.width;
+        }
+        if UiState.session-active && UiState.page == "about": AboutPage {
+            win-w: root.width;
+        }
+        if !UiState.session-active: AuthPage {
+            win-w: root.width;
+            win-h: root.height;
+        }
+    }
 
-                VerticalLayout {
-                    width: parent.width;
-                    spacing: Theme.gap-section;
-
-            if selected-page == "Home": VerticalLayout {
-                spacing: 15px;
-                Rectangle {
-                    height: 305px;
-                    border-radius: 10px;
-                    clip: true;
-                    background: #24272a;
-                    Image {
-                        source: @image-url("assets/cityscape.svg");
-                        width: parent.width;
-                        height: parent.height;
-                        image-fit: cover;
-                    }
-                    Rectangle {
-                        width: parent.width;
-                        height: parent.height;
-                        background: @linear-gradient(180deg, #00000000 20%, #08090be8 100%);
-                    }
-                    VerticalLayout {
-                        x: 28px;
-                        y: 0px;
-                        width: parent.width - 56px;
-                        height: parent.height;
-                        padding-bottom: 24px;
-                        alignment: end;
-                        spacing: 7px;
-                        Text {
-                            text: "LOS SANTOS, AFTER DARK";
-                            color: #f2b84b;
-                            font-size: 11px;
-                            letter-spacing: 2px;
-                        }
-                        Text {
-                            text: "Your next story\nstarts here.";
-                            color: #ffffff;
-                            font-size: Theme.type-display;
-                            font-weight: 800;
-                        }
-                        Text {
-                            text: "A native Rust launcher prototype, running on synthetic fixture data.";
-                            color: #d0d1d1;
-                            font-size: 13px;
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    height: 138px;
-                    spacing: 12px;
-                    InfoCard { heading: "Play"; detail: fixture-state-detail; badge: fixture-state-badge; }
-                    InfoCard { heading: "Servers"; detail: "Browse the sample server catalog"; badge: "3 SAMPLE SERVERS"; }
-                    InfoCard { heading: "Downloads"; detail: "No active download tasks"; badge: "IDLE"; }
+    if UiState.offline: Banner {
+        y: Theme.bar-h;
+        gutter: root.gutter;
+        tone: "warn";
+        icon: "wifi-off";
+        strong: "Нет подключения к интернету.";
+        text: "Новости и серверы — по данным на \{UiState.synced-at}. Как только сеть вернётся, всё обновится само.";
+    }
+    if !UiState.offline && UiState.launcher-update && UiState.session-active: Banner {
+        y: Theme.bar-h;
+        gutter: root.gutter;
+        tone: "info";
+        icon: "arrow-up-circle";
+        strong: "Доступен лаунчер \{UiState.launcher-next}.";
+        text: "\{UiState.launcher-next-notes}. Обновление скачается и будет проверено.";
+        HorizontalLayout {
+            spacing: 6px;
+            Btn {
+                y: (parent.height - self.height) / 2;
+                text: "Позже";
+                variant: "ghost";
+                size: "sm";
+                clicked => {
+                    UiState.postpone-launcher();
                 }
             }
-
-            if selected-page == "Play": VerticalLayout {
-                spacing: 16px;
-                if fixture-state == "Detecting" || fixture-state == "Verifying" || fixture-state == "Downloading" || fixture-state == "Launching": FeedbackPanel {
-                    kind: FeedbackKind.loading;
-                    title: fixture-state-title;
-                    detail: fixture-state-detail;
-                }
-                if fixture-state == "Error": FeedbackPanel {
-                    kind: FeedbackKind.error;
-                    title: fixture-state-title;
-                    detail: fixture-state-detail;
-                }
-                if fixture-state != "Detecting" && fixture-state != "Verifying" && fixture-state != "Downloading" && fixture-state != "Launching" && fixture-state != "Error": InfoCard {
-                    height: 155px;
-                    heading: fixture-state-title;
-                    detail: fixture-state-detail;
-                    badge: fixture-state-badge;
-                }
-                HorizontalLayout {
-                    height: 46px;
-                    spacing: 10px;
-                    ActionButton { label: "Choose fixture folder"; clicked => { notice = "Folder selection will be added with the fixture provider."; } }
-                    ActionButton { label: fixture-action-label; emphasized: true; clicked => { root.primary-action(); } }
-                    ActionButton { label: "Show error state"; clicked => { root.simulate-error(); } }
-                }
-                HorizontalLayout {
-                    height: 42px;
-                    spacing: 10px;
-                    if fixture-state == "Downloading": ActionButton { label: "Pause preview"; clicked => { root.toggle-pause(); } }
-                    if fixture-state == "Paused": ActionButton { label: "Resume preview"; clicked => { root.toggle-pause(); } }
-                    ActionButton { label: "Show repair state"; clicked => { root.simulate-repair(); } }
-                }
-                InfoCard {
-                    height: 110px;
-                    heading: "Why fixture mode?";
-                    detail: "The launcher will only claim real game support after an official PC release and a validated lawful install and launch path.";
-                    badge: "SAFE PREVIEW";
-                }
-            }
-
-            if selected-page == "Servers": VerticalLayout {
-                spacing: 12px;
-                Text { text: "Sample catalog · statuses are illustrative"; color: #9ca2a8; font-size: 13px; }
-                for server in servers: InfoCard { heading: server.name; detail: server.detail; badge: server.badge; }
-            }
-
-            if selected-page == "Downloads": VerticalLayout {
-                spacing: 12px;
-                FeedbackPanel { kind: FeedbackKind.empty; title: "No downloads yet"; detail: "The queue is empty. Download tasks, progress, pause, and resume controls will appear here when the download engine is implemented."; }
-                InfoCard { heading: "Install location"; detail: "A folder can be selected after local installation state is implemented."; badge: "NOT CONFIGURED"; }
-            }
-
-            if selected-page == "News": VerticalLayout {
-                spacing: 12px;
-                for article in news: InfoCard { heading: article.title; detail: article.summary; badge: article.date; }
-            }
-
-            if selected-page == "Account": VerticalLayout {
-                spacing: 14px;
-                if account-signed-in: VerticalLayout {
-                    spacing: 12px;
-                    InfoCard { heading: "Signed in"; detail: account-status; badge: "CONNECTED"; }
-                    ActionButton { label: "Sign out"; enabled: !account-busy; clicked => { sign-out(); } }
-                }
-                if !account-signed-in: VerticalLayout {
-                    spacing: 12px;
-                    InfoCard { heading: account-register-mode ? "Create account" : "Sign in"; detail: account-status; badge: account-busy ? "WORKING" : "ACCOUNT"; }
-                    TextField { label: "Email"; placeholder: "name@example.com"; enabled: !account-busy; text <=> account-email; }
-                    TextField { label: "Password"; placeholder: "At least 12 characters to register"; enabled: !account-busy; secret: true; text <=> account-password; }
-                    HorizontalLayout {
-                        height: 46px;
-                        spacing: 10px;
-                        ActionButton {
-                            label: account-register-mode ? "Create account" : "Sign in";
-                            emphasized: true;
-                            enabled: !account-busy;
-                            clicked => { submit-auth(account-email, account-password, account-register-mode); }
-                        }
-                        ActionButton {
-                            label: account-register-mode ? "Back to sign in" : "Create account";
-                            enabled: !account-busy;
-                            clicked => { account-register-mode = !account-register-mode; }
-                        }
+            Btn {
+                y: (parent.height - self.height) / 2;
+                text: UiState.installing-launcher ? "Устанавливаем…" : (UiState.launcher-package-ready ? "Установить" : "Скачать");
+                size: "sm";
+                enabled: !UiState.installing-launcher && !UiState.downloading-launcher;
+                clicked => {
+                    if UiState.launcher-package-ready {
+                        UiState.restart-launcher();
+                    } else {
+                        UiState.download-launcher();
                     }
                 }
-            }
-
-            if selected-page == "Settings": VerticalLayout {
-                spacing: 12px;
-                InfoCard { heading: "Appearance"; detail: "Theme  ·  Dark\nLanguage  ·  English"; badge: "PREVIEW"; }
-                InfoCard { heading: "Downloads"; detail: "Parallel downloads  ·  3\nSpeed limit  ·  Unlimited"; badge: "NOT SAVED"; }
-                InfoCard { heading: "Application"; detail: "Start with Windows  ·  Off\nClose behavior  ·  Exit"; badge: "NOT SAVED"; }
-            }
-
-            if selected-page == "Diagnostics": VerticalLayout {
-                spacing: 12px;
-                InfoCard { heading: "Diagnostic report"; detail: "A report can include app version, OS information, and recent redacted logs. No report is generated in this preview."; badge: "NOT EXPORTED"; }
-                ActionButton { label: "Export report"; clicked => { notice = "Diagnostic export is not implemented yet."; } }
-                InfoCard { heading: "Privacy"; detail: "Diagnostic output must exclude passwords, tokens, private keys, and personal file contents."; badge: "REDACTION REQUIRED"; }
-            }
-
-            if selected-page == "About": VerticalLayout {
-                spacing: 12px;
-                InfoCard { heading: "GTA6RP Launcher"; detail: "Version 0.1.0\nRust + Slint · Windows 10/11 x64 target"; badge: "UI PREVIEW"; }
-                InfoCard { heading: "Current limitations"; detail: "Mock data only. No account, backend, downloads, game integration, or launcher updates are connected."; badge: "NOT A GAME CLIENT"; }
-                InfoCard { heading: "Technology"; detail: "Native Slint UI with Rust application code. The UI framework remains subject to the Phase 0 technical and license review."; badge: "PROVISIONAL"; }
-                HorizontalLayout {
-                    height: 46px;
-                    spacing: 10px;
-                    ActionButton { label: "Show sample dialog"; clicked => { dialog-open = true; } }
-                    ActionButton { label: "Disabled control"; enabled: false; }
-                }
-            }
-
-                }
-            }
-
-            Rectangle { height: 1px; background: #303337; }
-            Text {
-                text: notice;
-                color: #858c93;
-                font-size: 10px;
-                overflow: elide;
             }
         }
     }
 
-    if dialog-open: ModalDialog {
-        overlay-width: root.width;
-        overlay-height: root.height;
-        title: "Preview dialog";
-        detail: "This reusable dialog demonstrates confirmation styling. It does not save settings or contact a service.";
-        dismissed => {
-            dialog-open = false;
-            notice = "Preview dialog closed.";
+    dock := PlayDock {
+        visible: UiState.session-active;
+        y: root.height - Theme.dock-h;
+        win-w: root.width;
+    }
+
+    bar := TopBar {
+        y: 0;
+        win-w: root.width;
+    }
+
+    // Popovers: a transparent layer behind them closes on an outside click.
+    if UiState.menu != "": TouchArea {
+        clicked => {
+            UiState.menu = "";
         }
     }
+    if UiState.menu == "account": AccountMenu {
+        height: self.preferred-height;
+        x: bar.account-right - self.width;
+        y: Theme.bar-h + 8px;
+    }
+    if UiState.menu == "status": StatusMenu {
+        height: self.preferred-height;
+        x: bar.status-right - self.width;
+        y: Theme.bar-h + 8px;
+    }
+    if UiState.menu == "notifications": NotificationsMenu {
+        height: self.preferred-height;
+        x: bar.bell-right - self.width;
+        y: Theme.bar-h + 8px;
+    }
+    if UiState.menu == "server": ServerMenu {
+        height: self.preferred-height;
+        x: root.gutter;
+        y: root.height - Theme.dock-h - 10px - self.height;
+    }
+    if UiState.menu == "launch": LaunchMenu {
+        height: self.preferred-height;
+        x: dock.more-right - self.width;
+        y: root.height - Theme.dock-h - 10px - self.height;
+    }
+    if UiState.menu == "demo" && UiState.dev-mode: DemoMenu {
+        height: self.preferred-height;
+        x: bar.account-right - self.width;
+        y: Theme.bar-h + 8px;
+    }
+
+    Toasts {
+        x: root.width - root.gutter - self.width;
+        y: root.height - (UiState.session-active ? Theme.dock-h : 0) - 16px - self.preferred-height;
+        height: self.preferred-height;
+    }
+
+    Modals { }
 }
-

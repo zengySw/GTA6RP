@@ -6,18 +6,24 @@ rust-version.workspace = true
 license.workspace = true
 build = "build.rs"
 
+[features]
+# Developer tool: renders the screens of a running window to PPM files
+# (GTA6RP_SNAPSHOT_DIR). Not part of normal builds.
+dev-snapshots = ["slint/software-renderer-systemfonts"]
+
 [dependencies]
 gta6rp-application = { path = "../../crates/application" }
 gta6rp-domain = { path = "../../crates/domain" }
 gta6rp-installation = { path = "../../crates/installation" }
 gta6rp-local-store = { path = "../../crates/local-store" }
+gta6rp-update-engine = { path = "../../crates/update-engine" }
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
+hex = "0.4"
+keyring = "4.2.0"
 serde = { version = "1.0", features = ["derive"] }
-slint = "=1.19.0"
+slint = { version = "=1.19.0", features = ["unstable-winit-030"] }
 tokio = { version = "1.0", features = ["rt", "rt-multi-thread", "time", "sync"] }
 
-[target.'cfg(windows)'.dependencies]
-keyring = "4.2.0"
 
 [build-dependencies]
 slint-build = "=1.19.0"

@@ -9,7 +9,10 @@
 use core::fmt;
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -152,11 +155,37 @@ pub struct DownloadResult {
     pub sha256: String,
 }
 
+/// A check for the target of a redirect.
+///
+/// The check receives the URL the client is redirected to and returns whether
+/// the redirect may be followed. A redirect that the check refuses is not
+/// followed: the client sees the redirect response and the download fails.
+pub type RedirectCheck = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// Configuration for a downloader.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct DownloaderConfig {
     /// Required free space before starting, in bytes. Zero means no check.
     pub required_free_space: u64,
+    /// Timeout for the whole request, including reading the body. `None` uses
+    /// the default timeout.
+    pub timeout: Option<Duration>,
+    /// Check for redirect targets. `None` follows redirects without a check.
+    redirect_check: Option<RedirectCheck>,
+}
+
+impl fmt::Debug for DownloaderConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DownloaderConfig")
+            .field("required_free_space", &self.required_free_space)
+            .field("timeout", &self.timeout)
+            .field(
+                "redirect_check",
+                &self.redirect_check.as_ref().map(|_| "set"),
+            )
+            .finish()
+    }
 }
 
 impl DownloaderConfig {
@@ -164,6 +193,24 @@ impl DownloaderConfig {
     #[must_use]
     pub const fn with_required_free_space(mut self, required_free_space: u64) -> Self {
         self.required_free_space = required_free_space;
+        self
+    }
+
+    /// Set the timeout for the whole request.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// Set the check for redirect targets.
+    ///
+    /// The client does not follow a redirect whose target the check refuses.
+    /// This keeps the network policy of the caller in force when a server
+    /// redirects the download somewhere else.
+    #[must_use]
+    pub fn with_redirect_check(mut self, check: RedirectCheck) -> Self {
+        self.redirect_check = Some(check);
         self
     }
 }
@@ -186,7 +233,7 @@ impl Downloader {
     /// Returns [`DownloadError::Http`] if the HTTP client cannot be built.
     pub fn new() -> Result<Self, DownloadError> {
         Ok(Self {
-            client: build_client()?,
+            client: build_client(&DownloaderConfig::default())?,
             config: DownloaderConfig::default(),
         })
     }
@@ -197,7 +244,7 @@ impl Downloader {
     /// Returns [`DownloadError::Http`] if the HTTP client cannot be built.
     pub fn with_config(config: DownloaderConfig) -> Result<Self, DownloadError> {
         Ok(Self {
-            client: build_client()?,
+            client: build_client(&config)?,
             config,
         })
     }
@@ -470,12 +517,25 @@ fn temporary_path(directory: &Path) -> PathBuf {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn build_client() -> Result<reqwest::Client, DownloadError> {
-    reqwest::Client::builder()
+/// The default timeout for a whole download request.
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn build_client(config: &DownloaderConfig) -> Result<reqwest::Client, DownloadError> {
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(DownloadError::Http)
+        .timeout(config.timeout.unwrap_or(DEFAULT_REQUEST_TIMEOUT));
+    if let Some(check) = &config.redirect_check {
+        let check = Arc::clone(check);
+        builder = builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            let target = attempt.url().to_string();
+            if check(&target) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }));
+    }
+    builder.build().map_err(DownloadError::Http)
 }
 
 #[cfg(test)]
@@ -484,8 +544,8 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    async fn serve_file(port: u16, content: &[u8]) {
-        let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    /// Serve `content` once on `listener` and answer a single request.
+    fn serve_file(listener: TcpListener, content: &[u8]) {
         let content = content.to_vec();
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
@@ -517,6 +577,22 @@ mod tests {
         });
     }
 
+    /// A temporary directory for a test.
+    ///
+    /// Every test gets its own directory: the tests run in parallel, and a
+    /// shared directory would be removed by another test while it is in use.
+    fn temp_dir(tag: &str) -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "gta6rp-download-test-{tag}-{}-{counter}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create temp dir");
+        path
+    }
+
     #[tokio::test]
     async fn downloads_file_verifies_size_and_checksum() {
         let content: Vec<u8> = (0usize..10_000)
@@ -526,15 +602,9 @@ mod tests {
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        serve_file(listener, &content);
 
-        serve_file(port, &content).await;
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
-        let temp_dir =
-            std::env::temp_dir().join(format!("gta6rp-download-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&temp_dir);
-        std::fs::create_dir_all(&temp_dir).unwrap();
+        let temp_dir = temp_dir("download");
 
         let root = SafeRoot::open(&temp_dir).unwrap();
         let url = Url::parse(&format!("http://127.0.0.1:{port}/file.bin")).unwrap();
@@ -580,19 +650,14 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_checksum_mismatch() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("gta6rp-download-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&temp_dir);
-        std::fs::create_dir_all(&temp_dir).unwrap();
+        let temp_dir = temp_dir("checksum");
 
         let root = SafeRoot::open(&temp_dir).unwrap();
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        drop(listener);
 
-        serve_file(port, b"some content").await;
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        serve_file(listener, b"some content");
 
         let url = Url::parse(&format!("http://127.0.0.1:{port}/file.bin")).unwrap();
         let task = DownloadTask {
@@ -624,17 +689,12 @@ mod tests {
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        drop(listener);
 
         // The test server always answers 200, ignoring Range headers, to
         // simulate a server without resume support.
-        serve_file(port, &content).await;
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        serve_file(listener, &content);
 
-        let temp_dir =
-            std::env::temp_dir().join(format!("gta6rp-download-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&temp_dir);
-        std::fs::create_dir_all(&temp_dir).unwrap();
+        let temp_dir = temp_dir("resume");
 
         let root = SafeRoot::open(&temp_dir).unwrap();
 

@@ -6,6 +6,7 @@
 //! rewrites, so a manifest cannot steer a write outside the managed root.
 
 use core::fmt;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Maximum accepted length of a manifest path, in bytes.
@@ -15,7 +16,7 @@ pub const MAX_COMPONENT_LENGTH: usize = 255;
 
 /// A path that is guaranteed to be relative, normalised, and safe to join to a
 /// trusted root directory.
-#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
 pub struct RelativePath(String);
 
 impl RelativePath {

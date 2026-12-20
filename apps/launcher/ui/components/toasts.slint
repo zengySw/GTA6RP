@@ -1,0 +1,168 @@
+// Toasts (prototype components/Toasts.tsx): stacked above the dock, right
+// aligned to the gutter. Hover holds the timer; warnings and errors with an
+// action stay until closed. Plus the developer demo-states menu (dev only).
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, ToastInfo } from "../state.slint";
+import { Ico, IconBtn } from "atoms.slint";
+import { PopPanel, PopItem, PopLabel } from "topbar.slint";
+
+component Toast inherits Rectangle {
+    in property <ToastInfo> t;
+    property <string> tone: root.t.tone == "success" ? "ok" : root.t.tone == "error" ? "bad" : root.t.tone;
+    property <bool> entered;
+    init => {
+        root.entered = true;
+    }
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    background: Theme.night-800;
+    drop-shadow-offset-y: 24px;
+    drop-shadow-blur: 60px;
+    drop-shadow-color: #000000cc;
+    opacity: root.entered ? 1 : 0;
+    animate opacity { duration: Theme.toast; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    clip: true;
+    accessible-role: text;
+    accessible-label: root.t.title;
+    accessible-description: root.t.text;
+    hover := TouchArea {
+        changed has-hover => {
+            UiState.hold-toast(root.t.id, self.has-hover);
+        }
+    }
+    HorizontalLayout {
+        padding: 16px;
+        padding-right: 48px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: Theme.r-thumb;
+                background: Theme.tint(root.tone, 0.13);
+                Ico {
+                    name: root.t.tone == "success" ? "circle-check" : root.t.tone == "warn" ? "triangle-alert" : root.t.tone == "error" ? "circle-alert" : "info";
+                    size: 18px;
+                    tint: Theme.tone(root.tone);
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-top: 1px;
+            spacing: 2px;
+            Text {
+                text: root.t.title;
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.t.text != "": Text {
+                text: root.t.text;
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+            if root.t.action-label != "": HorizontalLayout {
+                padding-top: 10px;
+                alignment: start;
+                Rectangle {
+                    height: 32px;
+                    border-radius: Theme.r-thumb;
+                    border-width: 1px;
+                    border-color: Theme.line-strong;
+                    background: act.has-hover ? Theme.night-600 : Theme.night-700;
+                    accessible-role: button;
+                    accessible-label: root.t.action-label;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 6px;
+                        Text {
+                            text: root.t.action-label;
+                            color: Theme.fg;
+                            font-size: Theme.text-small;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                        Ico {
+                            y: (parent.height - self.height) / 2;
+                            name: "arrow-right";
+                            size: 14px;
+                        }
+                    }
+                    act := TouchArea {
+                        clicked => {
+                            if root.t.action-target != "" {
+                                UiState.play-action(root.t.action-target);
+                            }
+                            UiState.dismiss-toast(root.t.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    IconBtn {
+        x: parent.width - 10px - self.width;
+        y: 10px;
+        size: 32px;
+        glyph: 15px;
+        variant: "ghost";
+        icon: "x";
+        label: "Закрыть уведомление";
+        clicked => {
+            UiState.dismiss-toast(root.t.id);
+        }
+    }
+    if !root.t.sticky: Rectangle {
+        x: 0;
+        y: parent.height - 2px;
+        height: 2px;
+        width: root.entered && !hover.has-hover ? 0 : parent.width;
+        background: Theme.tone(root.tone);
+        opacity: 0.7;
+        animate width { duration: hover.has-hover ? 0ms : 5200ms; easing: linear; }
+    }
+}
+
+export component Toasts inherits VerticalLayout {
+    width: 392px;
+    spacing: 10px;
+    alignment: end;
+    for t in UiState.toasts: Toast {
+        t: t;
+    }
+}
+
+// Developer demo menu: jump to any play state (GTA6RP_DEV_MENU=1, debug only).
+export component DemoMenu inherits PopPanel {
+    width: 560px;
+    VerticalLayout {
+        padding: 6px;
+        PopLabel {
+            text: "Демо-состояния (только для разработки)";
+        }
+        HorizontalLayout {
+            for col in [
+                ["notInstalled", "notFound", "detecting", "verifying", "moving", "update", "updateOptional", "downloading", "install", "paused", "resumed", "installing"],
+                ["interrupt:net", "interrupt:cdn", "interrupt:disk", "interrupt:signature", "ready", "launching", "queue", "running", "repair", "error", "errorRepeat", "offline", "selfupdate", "loading"],
+            ]: VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                for name in col: PopItem {
+                    height: 32px;
+                    text: name;
+                    selected: UiState.play.key == name;
+                    clicked => {
+                        UiState.demo-state(name);
+                    }
+                }
+            }
+        }
+    }
+}

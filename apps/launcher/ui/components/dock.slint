@@ -1,0 +1,528 @@
+// The Play Dock (prototype PlayDock.tsx + ServerPicker.tsx): one persistent
+// place for the play control on every signed-in page. Fixed geometry so
+// nothing shifts between states: picker 272 · state text (flex) · meter 96 ·
+// secondary slot 192 · ⋯ 48 · primary 288 (below 1180px: 224 / 72 / 156 / 248).
+// Its top edge is the horizon line. Everything renders from `UiState.play`.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Fmt, ServerInfo } from "../state.slint";
+import { Ico, Dot, Thumb, Spinner, Btn, IconBtn, SignalBars, Notice, HLine } from "atoms.slint";
+import { PopPanel, PopItem, PopLabel } from "topbar.slint";
+
+// One-line live status for a server, always in words.
+export global ServerText {
+    pure public function status(s: ServerInfo, offline: bool) -> string {
+        if offline {
+            return "Нет связи с сервером";
+        }
+        if s.status == 2 {
+            return "Техработы до \{s.back}";
+        }
+        if s.queue > 0 {
+            return "Очередь \{s.queue} · \{s.ping} мс";
+        }
+        return "\{Fmt.ru(s.online)} \{Fmt.players(s.online)} · \{s.ping} мс";
+    }
+
+    pure public function tone(s: ServerInfo) -> string {
+        return s.status == 2 ? "neutral" : s.status == 1 ? "warn" : "ok";
+    }
+}
+
+component HorizonLine inherits Rectangle {
+    property <bool> tinted: !UiState.play.has-progress && !UiState.play.scan && (UiState.play.tone == "warn" || UiState.play.tone == "bad" || UiState.play.key == "running");
+    height: 2px;
+    clip: true;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: root.tinted ? Theme.tint(UiState.play.tone, 0.55) : #ffffff14;
+    }
+    if UiState.play.has-progress: Rectangle {
+        x: 0;
+        width: root.width * max(0, min(1, UiState.play.progress));
+        background: UiState.play.horizon == "paused" ? #ffffff59 : UiState.play.horizon == "warn" ? Theme.warn : UiState.play.horizon == "bad" ? Theme.bad : Theme.afterglow;
+        animate width { duration: 300ms; easing: ease-out; }
+    }
+    if UiState.play.scan: Rectangle {
+        width: root.width * 0.28;
+        x: -self.width + Math.mod(animation-tick() / 1ms, 1300) / 1300 * self.width * 4.4;
+        background: Theme.afterglow;
+    }
+}
+
+component Meter inherits Rectangle {
+    in property <bool> compact;
+    property <bool> pct: UiState.play.meter-unit == "%";
+    property <string> value: UiState.play.key == "running" ? Fmt.clock(UiState.session-seconds) : UiState.play.meter-value;
+    width: root.compact ? 72px : 96px;
+    if root.pct && UiState.play.meter-value != "": HorizontalLayout {
+        alignment: end;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.fg;
+            font-family: Theme.font-mono;
+            font-size: Theme.text-title;
+            font-weight: 500;
+            letter-spacing: -0.04 * Theme.text-title;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "%";
+            color: Theme.mute;
+            font-size: Theme.text-ui;
+            vertical-alignment: center;
+        }
+    }
+    if !root.pct && UiState.play.meter-unit != "": VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: UiState.play.meter-unit;
+            color: Theme.mute;
+            font-size: Theme.text-cap;
+            horizontal-alignment: right;
+        }
+        Text {
+            text: root.value;
+            color: Theme.fg;
+            font-family: Theme.font-mono;
+            font-size: root.value.character-count > 3 ? Theme.text-h2 : Theme.text-title;
+            font-weight: 500;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <bool> compact;
+    property <string> kind: UiState.play.primary-kind;
+    property <bool> brand: root.kind == "brand";
+    property <bool> live: root.kind == "live";
+    property <bool> busy: root.kind == "busy";
+    property <bool> hover: touch.has-hover && !root.busy && !root.live;
+    width: root.compact ? 248px : 288px;
+    height: 56px;
+    border-top-left-radius: 14px;
+    border-bottom-left-radius: 14px;
+    border-top-right-radius: 28px;
+    border-bottom-right-radius: 28px;
+    background: root.brand ? (root.hover ? Theme.afterglow-hi : Theme.afterglow) : root.live ? transparent : (root.hover ? Theme.night-600 : Theme.night-700);
+    border-width: root.brand || root.live ? 0 : 1px;
+    border-color: Theme.line-strong;
+    drop-shadow-offset-y: root.brand ? 14px : 0;
+    drop-shadow-blur: root.brand ? 36px : 0;
+    drop-shadow-color: root.brand ? #ff6a5966 : transparent;
+    accessible-role: button;
+    accessible-label: UiState.play.primary-label;
+    accessible-enabled: !root.busy && !root.live;
+    accessible-action-default => {
+        UiState.play-action(UiState.play.primary-action);
+    }
+    animate background { duration: Theme.hover; }
+    property <color> ink: root.brand ? Theme.on-glow : root.live ? Theme.ok : root.busy ? Theme.fg-2 : Theme.fg;
+    HorizontalLayout {
+        padding-left: root.compact ? 20px : 28px;
+        padding-right: root.compact ? 24px : 32px;
+        spacing: root.compact ? 10px : 12px;
+        alignment: center;
+        if root.live: Dot {
+            y: (parent.height - self.height) / 2;
+            tone: "ok";
+            size: 10px;
+            ring: true;
+        }
+        if root.busy: Spinner {
+            y: (parent.height - self.height) / 2;
+            size: 19px;
+            tint: Theme.coral;
+        }
+        if !root.live && !root.busy: Ico {
+            y: (parent.height - self.height) / 2;
+            name: UiState.play.primary-icon;
+            size: root.brand ? 20px : 19px;
+            tint: root.ink;
+        }
+        Text {
+            text: UiState.play.primary-label.to-uppercase();
+            color: root.ink;
+            font-family: Theme.font-display;
+            font-size: root.compact ? Theme.text-ui : Theme.text-lead;
+            font-weight: 600;
+            letter-spacing: 0.02 * self.font-size;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.busy && !root.live;
+        clicked => {
+            UiState.play-action(UiState.play.primary-action);
+        }
+    }
+}
+
+component ServerPicker inherits Rectangle {
+    in property <bool> compact;
+    property <ServerInfo> s: UiState.selected();
+    property <bool> open: UiState.menu == "server";
+    width: root.compact ? 224px : 272px;
+    height: 56px;
+    border-radius: Theme.r-ctl;
+    background: root.open ? #ffffff12 : touch.has-hover ? #ffffff0d : transparent;
+    accessible-role: button;
+    accessible-label: "Сервер: \{root.s.name}. Сменить";
+    accessible-action-default => {
+        UiState.toggle-menu("server");
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 12px;
+        spacing: 12px;
+        Thumb {
+            y: (parent.height - self.height) / 2;
+            width: 44px;
+            height: 44px;
+            shot: root.s.shot;
+            dim: root.s.status == 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: root.s.name;
+                    color: Theme.fg;
+                    font-size: Theme.text-ui;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: root.open ? "chevron-up" : "chevron-down";
+                    size: 15px;
+                    tint: Theme.mute;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Dot {
+                    y: (parent.height - self.height) / 2;
+                    tone: UiState.offline ? "neutral" : ServerText.tone(root.s);
+                    size: 6px;
+                }
+                Text {
+                    text: ServerText.status(root.s, UiState.offline);
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            UiState.toggle-menu("server");
+        }
+    }
+}
+
+export component PlayDock inherits Rectangle {
+    in property <length> win-w;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    out property <length> more-right: more.absolute-position.x + more.width;
+    height: Theme.dock-h;
+    background: Theme.night-950;
+    HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        spacing: root.compact ? 16px : 24px;
+        ServerPicker {
+            y: (parent.height - self.height) / 2;
+            compact: root.compact;
+        }
+        Rectangle {
+            width: 1px;
+            Rectangle {
+                height: 40px;
+                background: Theme.line;
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    if !UiState.play.has-progress && !UiState.play.scan: Dot {
+                        y: (parent.height - self.height) / 2;
+                        tone: UiState.play.tone;
+                        size: 8px;
+                        ring: true;
+                    }
+                    Text {
+                        text: UiState.play.title;
+                        color: Theme.fg;
+                        font-size: Theme.text-ui;
+                        font-weight: 600;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+                Text {
+                    text: UiState.play.detail;
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+            Meter {
+                compact: root.compact;
+            }
+        }
+        HorizontalLayout {
+            spacing: root.compact ? 8px : 10px;
+            if UiState.play.secondary-label != "" || UiState.play.meter-unit != "": HorizontalLayout {
+                width: root.compact ? 156px : 192px;
+                alignment: end;
+                if UiState.play.secondary-label != "": Btn {
+                    y: (parent.height - self.height) / 2;
+                    variant: "ghost";
+                    size: "lg";
+                    pad-x: root.compact ? 12px : 16px;
+                    text: UiState.play.secondary-label;
+                    icon: root.compact || UiState.play.secondary-icon == "square" ? "" : UiState.play.secondary-icon;
+                    icon-size: 17px;
+                    clicked => {
+                        UiState.play-action(UiState.play.secondary-action);
+                    }
+                    if UiState.play.secondary-icon == "square": Rectangle {
+                        x: root.compact ? 12px : 16px;
+                        width: 11px;
+                        height: 11px;
+                        border-radius: 2px;
+                        background: Theme.bad;
+                    }
+                }
+            }
+            more := IconBtn {
+                y: (parent.height - self.height) / 2;
+                icon: "ellipsis";
+                label: "Ещё действия";
+                size: 48px;
+                glyph: 20px;
+                active: UiState.menu == "launch";
+                clicked => {
+                    UiState.toggle-menu("launch");
+                }
+            }
+            PrimaryButton {
+                y: (parent.height - self.height) / 2;
+                compact: root.compact;
+            }
+        }
+    }
+    HorizonLine {
+        y: 0;
+    }
+}
+
+component PickerRow inherits Rectangle {
+    in property <ServerInfo> s;
+    property <bool> down: root.s.status == 2;
+    property <bool> active: root.s.idx == UiState.selected-server;
+    property <bool> disabled: UiState.server-locked || root.down || root.s.pending;
+    height: 56px;
+    border-radius: Theme.r-thumb;
+    background: root.active ? #ffffff0f : touch.has-hover && !root.disabled ? #ffffff0d : transparent;
+    opacity: root.disabled && !root.active ? 0.55 : 1;
+    accessible-role: button;
+    accessible-label: root.s.name;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        Thumb {
+            y: (parent.height - self.height) / 2;
+            width: 40px;
+            height: 40px;
+            shot: root.s.shot;
+            dim: root.down;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: root.s.name;
+                    color: Theme.fg;
+                    font-size: Theme.text-body;
+                    font-weight: 500;
+                }
+                if root.s.whitelist: Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "lock";
+                    size: 12px;
+                    tint: Theme.mute;
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if root.s.char-name != "": Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "user-round";
+                    size: 12px;
+                    tint: Theme.coral;
+                }
+                Text {
+                    text: root.s.char-name != "" ? "\{root.s.char-name} · ур. \{root.s.char-level}" : root.s.mode;
+                    color: root.s.char-name != "" ? Theme.fg-2 : Theme.mute;
+                    font-size: Theme.text-cap;
+                    overflow: elide;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            if root.down || root.s.pending: Ico {
+                y: (parent.height - self.height) / 2;
+                name: root.down ? "wrench" : "hourglass";
+                size: 12px;
+                tint: root.down ? Theme.mute : Theme.info;
+            }
+            Text {
+                text: root.down ? "до \{root.s.back}" : root.s.pending ? "заявка" : root.s.queue > 0 ? "очередь \{root.s.queue}" : Fmt.ru(root.s.online);
+                color: root.s.pending ? Theme.info : root.s.queue > 0 && !root.down ? Theme.warn : Theme.mute;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            width: 20px;
+            if root.active: Ico {
+                name: "check";
+                size: 16px;
+                tint: Theme.coral;
+            }
+            if !root.active: SignalBars {
+                ping: root.s.ping;
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.disabled;
+        clicked => {
+            UiState.menu = "";
+            if root.s.whitelist {
+                UiState.open-modal("whitelist", root.s.idx);
+            } else {
+                UiState.select-server(root.s.idx, false);
+            }
+        }
+    }
+}
+
+// Dock-left server selector panel (400px, opens upward).
+export component ServerMenu inherits PopPanel {
+    width: 400px;
+    VerticalLayout {
+        padding: 6px;
+        PopLabel {
+            text: "Выбор сервера";
+        }
+        if UiState.server-locked: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 8px;
+            Notice {
+                icon: "lock";
+                tone: "neutral";
+                ink: Theme.mute;
+                text: "Сменить сервер можно после выхода из игры.";
+            }
+        }
+        for s in UiState.servers: PickerRow {
+            s: s;
+        }
+        Rectangle {
+            height: 9px;
+            HLine { }
+        }
+        PopItem {
+            text: "Все серверы и подробности";
+            clicked => {
+                UiState.go("servers");
+            }
+            Ico {
+                y: (parent.height - self.height) / 2;
+                name: "arrow-right";
+                size: 16px;
+                tint: Theme.fg-2;
+            }
+        }
+    }
+}
+
+// «⋯» launch options (264px, opens upward).
+export component LaunchMenu inherits PopPanel {
+    width: 264px;
+    property <bool> installed: UiState.installed-version != "";
+    property <bool> idle: !UiState.busy && UiState.phase != "running" && root.installed;
+    VerticalLayout {
+        padding: 6px;
+        PopItem {
+            icon: "shield-check";
+            text: "Проверить файлы";
+            enabled: root.idle;
+            clicked => {
+                UiState.menu = "";
+                UiState.play-action("verify");
+            }
+        }
+        PopItem {
+            icon: "refresh";
+            text: "Проверить обновления";
+            enabled: root.idle;
+            clicked => {
+                UiState.menu = "";
+                UiState.play-action("check-updates");
+            }
+        }
+        PopItem {
+            icon: "folder-open";
+            text: "Открыть папку клиента";
+            enabled: root.installed;
+            clicked => {
+                UiState.menu = "";
+                UiState.play-action("open-folder");
+            }
+        }
+        PopItem {
+            icon: "arrow-left-right";
+            text: "Переместить клиент…";
+            enabled: root.idle;
+            clicked => {
+                UiState.open-modal("move", 0);
+            }
+        }
+        if UiState.page != "diagnostics": PopItem {
+            icon: "stethoscope";
+            text: "Диагностика";
+            clicked => {
+                UiState.go("diagnostics");
+            }
+        }
+    }
+}

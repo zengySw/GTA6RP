@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/api", "apps/launcher", "crates/application", "crates/domain", "crates/download-engine", "crates/installation", "crates/local-store"]
+members = ["apps/api", "apps/launcher", "apps/manifest-tool", "apps/updater", "crates/application", "crates/domain", "crates/download-engine", "crates/installation", "crates/local-store", "crates/manifest-engine", "crates/verification", "crates/game-provider", "crates/update-engine"]
 
 [workspace.package]
 version = "0.1.0"

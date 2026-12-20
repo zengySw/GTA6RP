@@ -136,6 +136,23 @@ pub fn database_path() -> Result<PathBuf, std::io::Error> {
     ))
 }
 
+/// Directory where downloaded launcher update packages are staged.
+///
+/// The directory sits next to the local database so that the launcher and the
+/// updater can find it without extra configuration.
+pub fn updates_dir() -> Result<PathBuf, std::io::Error> {
+    let database = database_path()?;
+    let parent = database.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "cannot determine the local state directory",
+        )
+    })?;
+    let updates = parent.join("updates");
+    std::fs::create_dir_all(&updates)?;
+    Ok(updates)
+}
+
 #[derive(Clone)]
 /// Handle to the local state subsystem.
 ///

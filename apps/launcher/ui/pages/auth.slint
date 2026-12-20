@@ -1,0 +1,686 @@
+// Signed-out shell (prototype pages/auth/*). The form column is top-aligned at
+// a fixed offset with a reserved back-link slot, so titles never jump. Sign-in
+// and registration call the real account API (auth_client.rs); views without a
+// backend yet (Discord, code, password reset) do not pretend to succeed.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Art, Fmt } from "../state.slint";
+import { Ico, Dot, Photo, Btn, TextLink, Field, CheckBox, Callout, IconBtn, PageScroll, Para } from "../components/atoms.slint";
+
+component Title inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 12px;
+    Para {
+        text: root.title;
+        color: Theme.fg;
+        font-family: Theme.font-display;
+        font-size: Theme.text-h1;
+        font-weight: 600;
+        line-height: 1.1;
+        letter-spacing: -0.025 * Theme.text-h1;
+    }
+    if root.text != "": Para {
+        text: root.text;
+        color: Theme.mute;
+    }
+}
+
+component Divider inherits HorizontalLayout {
+    in property <string> text;
+    padding-top: 24px;
+    padding-bottom: 24px;
+    spacing: 16px;
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.mute;
+        font-size: Theme.text-small;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+    }
+}
+
+component Submit inherits Btn {
+    variant: "primary";
+    size: "xl";
+    d-shape: true;
+    caps: true;
+    stretch: true;
+}
+
+component DiscordButton inherits Btn {
+    text: "Войти через Discord";
+    size: "lg";
+    icon: "discord";
+    icon-size: 18px;
+    icon-tint: Theme.discord-ink;
+    stretch: true;
+    enabled: !UiState.offline;
+    clicked => {
+        UiState.note("info", "Вход через Discord пока недоступен", "Войдите по почте и паролю.");
+    }
+}
+
+component PasswordField inherits Field {
+    in property <bool> strength;
+    property <bool> show;
+    label: "Пароль";
+    icon: "key-round";
+    placeholder: "Не короче 8 символов";
+    password: !root.show;
+    IconBtn {
+        y: (parent.height - self.height) / 2;
+        size: 32px;
+        glyph: 18px;
+        variant: "ghost";
+        icon: root.show ? "eye-off" : "eye";
+        label: root.show ? "Скрыть пароль" : "Показать пароль";
+        clicked => {
+            root.show = !root.show;
+        }
+    }
+}
+
+component Strength inherits HorizontalLayout {
+    in property <string> value;
+    property <int> raw: Math.floor(root.value.character-count / 4) + (root.value.character-count >= 8 ? 0 : -1) + 1;
+    property <int> score: max(1, min(4, root.raw));
+    property <color> c: root.score >= 4 ? Theme.ok : root.score >= 2 ? Theme.warn : Theme.bad;
+    padding-top: 10px;
+    spacing: 12px;
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+        for i in 4: Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 4px;
+            horizontal-stretch: 1;
+            border-radius: 2px;
+            background: i < root.score ? root.c : Theme.night-700;
+        }
+    }
+    Text {
+        text: root.score >= 4 ? "Надёжный" : root.score >= 2 ? "Средний" : "Слабый";
+        color: Theme.mute;
+        font-size: Theme.text-small;
+    }
+}
+
+component OfflineCallout inherits VerticalLayout {
+    padding-top: 24px;
+    Callout {
+        icon: "wifi-off";
+        tone: "warn";
+        title: "Нет сети";
+        text: "Войти не получится, пока нет подключения.";
+        Btn {
+            y: (parent.height - self.height) / 2;
+            size: "sm";
+            text: "Повторить";
+            icon: "rotate-ccw";
+            clicked => {
+                UiState.offline = false;
+            }
+        }
+    }
+}
+
+component SignInForm inherits VerticalLayout {
+    property <bool> remember: true;
+    alignment: start;
+    vertical-stretch: 0;
+    property <bool> blocked: UiState.offline || UiState.account-busy;
+    spacing: 16px;
+    Field {
+        label: "DreamRP ID или почта";
+        icon: "user-round";
+        placeholder: "Почта, указанная при регистрации";
+        text <=> UiState.account-email;
+        enabled: !UiState.offline;
+    }
+    PasswordField {
+        text <=> UiState.account-password;
+        enabled: !UiState.offline;
+        error: UiState.account-error;
+        accepted => {
+            if !root.blocked {
+                UiState.submit-auth(UiState.account-email, UiState.account-password, false);
+            }
+        }
+    }
+    HorizontalLayout {
+        CheckBox {
+            text: "Запомнить меня";
+            checked: root.remember;
+            toggled => {
+                root.remember = !root.remember;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        HorizontalLayout {
+            padding-right: -8px;
+            TextLink {
+                y: (parent.height - self.height) / 2;
+                text: "Забыли пароль?";
+                clicked => {
+                    UiState.auth-view = "forgot";
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        padding-top: 4px;
+        Submit {
+            text: UiState.account-busy ? "Входим…" : "Войти";
+            enabled: !root.blocked;
+            clicked => {
+                UiState.submit-auth(UiState.account-email, UiState.account-password, false);
+            }
+        }
+    }
+}
+
+component Waiting inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.night-850;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 14px;
+        Ico {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 20px;
+            tint: root.icon == "discord" ? Theme.discord-ink : Theme.coral;
+        }
+        Text {
+            text: root.text;
+            color: Theme.fg-2;
+            font-size: Theme.text-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        @children
+    }
+}
+
+component ArtPanel inherits Rectangle {
+    property <bool> story: UiState.auth-view == "register" || UiState.auth-view == "confirm";
+    background: Theme.night-950;
+    clip: true;
+    Photo {
+        shot: { img: 5, fx: 0.5, fy: 0.38, zoom: 1.12, mood: #ff7a59, has-mood: true };
+    }
+    Rectangle {
+        x: 0;
+        width: parent.width * 0.45;
+        background: @linear-gradient(90deg, Theme.night-900 0%, #0c0e1400 100%);
+    }
+    Rectangle {
+        background: Theme.grade-bottom;
+    }
+    VerticalLayout {
+        x: 48px;
+        width: parent.width - 96px;
+        y: parent.height - 48px - self.preferred-height;
+        height: self.preferred-height;
+        spacing: 20px;
+        VerticalLayout {
+            for line in [root.story ? "Одна жизнь." : "Город ждёт", root.story ? "Тысячи сюжетов." : "твою историю"]: Text {
+                height: Theme.text-display * 1.06;
+                text: line;
+                color: Theme.fg;
+                font-family: Theme.font-display;
+                font-size: Theme.text-display;
+                font-weight: 600;
+                letter-spacing: -0.03 * Theme.text-display;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Dot {
+                y: (parent.height - self.height) / 2;
+                tone: UiState.offline ? "neutral" : "ok";
+                size: 7px;
+                ring: !UiState.offline;
+            }
+            if UiState.offline: Text {
+                text: "Нет сети · данные на \{UiState.synced-at}";
+                color: Theme.fg-2;
+                font-size: Theme.text-small;
+            }
+            if !UiState.offline: HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    text: Fmt.ru(UiState.players-online);
+                    color: Theme.fg;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                }
+                Text {
+                    text: "\{Fmt.players(UiState.players-online)} сейчас в городе  ·  \{UiState.servers-open} серверов открыты  ·  \{UiState.season-label} уже идёт";
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                }
+            }
+        }
+    }
+}
+
+export component AuthPage inherits Rectangle {
+    in property <length> win-w;
+    in property <length> win-h;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <string> v: UiState.auth-view;
+    property <string> back-to: root.v == "signin" || root.v == "register" ? "welcome" : root.v == "twofa" || root.v == "forgot" ? "signin" : "";
+    property <string> nick: "";
+    property <bool> agree;
+    property <bool> tried;
+    property <string> code: "482";
+    background: Theme.night-900;
+    Rectangle {
+        x: 0;
+        width: root.compact ? 460px : 540px;
+        PageScroll {
+            content-height: column.preferred-height;
+            column := VerticalLayout {
+                width: parent.width;
+                min-height: root.height;
+                padding-left: root.compact ? 40px : 64px;
+                padding-right: root.compact ? 40px : 64px;
+                padding-top: max(28px, min(80px, root.win-h * 0.07));
+                padding-bottom: 32px;
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: -8px;
+                    alignment: start;
+                    if root.back-to != "": TextLink {
+                        text: root.v == "twofa" ? "Другой аккаунт" : root.v == "forgot" ? "Ко входу" : "Назад";
+                        tone: "mute";
+                        icon-left: "arrow-left";
+                        clicked => {
+                            UiState.account-error = "";
+                            UiState.auth-view = root.back-to;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-top: 20px;
+                    width: min(400px, parent.width - (root.compact ? 80px : 128px));
+                    if root.v == "welcome": VerticalLayout {
+                        Title {
+                            title: "Добро пожаловать в DreamRP";
+                            text: "Один DreamRP ID — для лаунчера, сайта и всех серверов. Регистрация займёт минуту.";
+                        }
+                        VerticalLayout {
+                            padding-top: 32px;
+                            spacing: 12px;
+                            Submit {
+                                text: "Создать DreamRP ID";
+                                clicked => {
+                                    UiState.auth-view = "register";
+                                }
+                            }
+                            Btn {
+                                text: "У меня есть аккаунт";
+                                size: "xl";
+                                stretch: true;
+                                clicked => {
+                                    UiState.auth-view = "signin";
+                                }
+                            }
+                        }
+                        Divider {
+                            text: "или";
+                        }
+                        DiscordButton { }
+                    }
+                    if root.v == "signin" || root.v == "saved": VerticalLayout {
+                        Title {
+                            title: root.v == "saved" ? "С возвращением" : "Вход в DreamRP";
+                            text: root.v == "saved" ? "Войдите с DreamRP ID, чтобы продолжить." : "Введите почту и пароль от DreamRP ID.";
+                        }
+                        if UiState.offline: OfflineCallout { }
+                        if UiState.account-status != "" && !UiState.account-busy: VerticalLayout {
+                            padding-top: 24px;
+                            Callout {
+                                icon: "info";
+                                tone: "info";
+                                title: UiState.account-status;
+                            }
+                        }
+                        if root.v == "saved": VerticalLayout {
+                            padding-top: 32px;
+                            Rectangle {
+                                border-radius: Theme.r-card;
+                                border-width: 1px;
+                                border-color: Theme.line-strong;
+                                background: saved.has-hover ? Theme.night-800 : Theme.night-850;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    padding-right: 16px;
+                                    spacing: 14px;
+                                    Rectangle {
+                                        width: 44px;
+                                        height: 44px;
+                                        border-radius: 22px;
+                                        clip: true;
+                                        Image {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            source: Art.avatar;
+                                            image-fit: cover;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text {
+                                            text: UiState.nick;
+                                            color: Theme.fg;
+                                            font-size: Theme.text-body;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            text: "Вход сохранён на этом компьютере";
+                                            color: Theme.mute;
+                                            font-size: Theme.text-small;
+                                        }
+                                    }
+                                    Ico {
+                                        y: (parent.height - self.height) / 2;
+                                        name: "chevron-right";
+                                        size: 18px;
+                                        tint: Theme.mute;
+                                    }
+                                }
+                                saved := TouchArea {
+                                    clicked => {
+                                        UiState.auth-view = "signin";
+                                    }
+                                }
+                            }
+                        }
+                        if root.v == "saved": Divider {
+                            text: "или другой аккаунт";
+                        }
+                        VerticalLayout {
+                            padding-top: root.v == "saved" ? 0 : 32px;
+                            SignInForm { }
+                        }
+                        if root.v == "signin": VerticalLayout {
+                            padding-top: 12px;
+                            DiscordButton { }
+                        }
+                    }
+                    if root.v == "register": VerticalLayout {
+                        Title {
+                            title: "Новый DreamRP ID";
+                            text: "Один аккаунт для лаунчера, сайта и всех серверов.";
+                        }
+                        VerticalLayout {
+                            padding-top: 32px;
+                            spacing: 16px;
+                            Field {
+                                label: "Ник в игре";
+                                icon: "user-round";
+                                placeholder: "Vince_Moreno";
+                                hint: "Латиница, от 3 до 20 символов. Сменить можно раз в 30 дней.";
+                                text <=> root.nick;
+                            }
+                            Field {
+                                label: "Почта";
+                                icon: "mail";
+                                placeholder: "you@example.com";
+                                text <=> UiState.account-email;
+                            }
+                            PasswordField {
+                                text <=> UiState.account-password;
+                                error: UiState.account-error;
+                            }
+                            if UiState.account-password != "": Strength {
+                                value: UiState.account-password;
+                            }
+                            CheckBox {
+                                text: "Мне есть 16 лет, я принимаю правила сообщества";
+                                checked: root.agree;
+                                error: root.tried && !root.agree;
+                                toggled => {
+                                    root.agree = !root.agree;
+                                }
+                            }
+                            VerticalLayout {
+                                padding-top: 4px;
+                                spacing: 8px;
+                                Submit {
+                                    text: UiState.account-busy ? "Создаём…" : "Создать аккаунт";
+                                    enabled: !UiState.account-busy && !UiState.offline;
+                                    clicked => {
+                                        root.tried = true;
+                                        if root.agree {
+                                            UiState.submit-auth(UiState.account-email, UiState.account-password, true);
+                                        }
+                                    }
+                                }
+                                if root.tried && !root.agree: HorizontalLayout {
+                                    spacing: 8px;
+                                    Ico {
+                                        y: (parent.height - self.height) / 2;
+                                        name: "circle-alert";
+                                        size: 14px;
+                                        tint: Theme.bad;
+                                    }
+                                    Text {
+                                        text: "Отметьте согласие с правилами";
+                                        color: Theme.bad;
+                                        font-size: Theme.text-small;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.v == "twofa": VerticalLayout {
+                        Title {
+                            title: "Код из приложения";
+                            text: "Откройте приложение-аутентификатор и введите 6 цифр для \{UiState.nick}.";
+                        }
+                        HorizontalLayout {
+                            padding-top: 32px;
+                            spacing: 10px;
+                            alignment: start;
+                            for i in 6: Rectangle {
+                                width: 48px;
+                                height: 56px;
+                                border-radius: Theme.r-ctl;
+                                border-width: 1px;
+                                border-color: i == root.code.character-count ? #ff7a59b3 : i < root.code.character-count ? Theme.line-strong : Theme.line;
+                                background: Theme.night-850;
+                                Text {
+                                    text: i == 0 ? "4" : i == 1 ? "8" : i == 2 ? "2" : "";
+                                    color: Theme.fg;
+                                    font-family: Theme.font-mono;
+                                    font-size: Theme.text-h2;
+                                    font-weight: 500;
+                                }
+                                if i == root.code.character-count: Rectangle {
+                                    width: 1px;
+                                    height: 24px;
+                                    background: Theme.coral;
+                                }
+                            }
+                        }
+                        Text {
+                            height: 12px + 19px;
+                            vertical-alignment: bottom;
+                            text: "Проверим, как только введёте шестую цифру.";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                        }
+                    }
+                    if root.v == "discord": VerticalLayout {
+                        Title {
+                            title: "Продолжите вход в браузере";
+                            text: "Мы открыли страницу Discord в браузере. Подтвердите вход там — лаунчер продолжит сам.";
+                        }
+                        VerticalLayout {
+                            padding-top: 32px;
+                            Waiting {
+                                icon: "discord";
+                                text: "Ждём ответа от Discord…";
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-top: 24px;
+                            spacing: 10px;
+                            alignment: start;
+                            Btn {
+                                text: "Открыть страницу ещё раз";
+                            }
+                            Btn {
+                                text: "Отменить";
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.auth-view = "signin";
+                                }
+                            }
+                        }
+                    }
+                    if root.v == "confirm": VerticalLayout {
+                        Title {
+                            title: "Подтвердите почту";
+                            text: "Письмо отправили на \{UiState.email-masked}. Перейдите по ссылке из письма — вход продолжится сам.";
+                        }
+                        VerticalLayout {
+                            padding-top: 32px;
+                            Waiting {
+                                icon: "loader";
+                                text: "Ждём подтверждения…";
+                                TextLink {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "Проверить сейчас";
+                                    clicked => {
+                                        UiState.auth-view = "signin";
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            height: 24px + 19px;
+                            vertical-alignment: bottom;
+                            text: "Нет письма? Проверьте папку «Спам» — иногда оно попадает туда.";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                        }
+                    }
+                    if root.v == "forgot": VerticalLayout {
+                        Title {
+                            title: "Восстановление пароля";
+                            text: "Пришлём на почту ссылку, по которой можно задать новый пароль.";
+                        }
+                        VerticalLayout {
+                            padding-top: 32px;
+                            spacing: 20px;
+                            Field {
+                                label: "Почта или DreamRP ID";
+                                icon: "user-round";
+                                placeholder: "you@example.com";
+                                text <=> UiState.account-email;
+                                enabled: !UiState.offline;
+                            }
+                            Submit {
+                                text: "Отправить ссылку";
+                                enabled: !UiState.offline;
+                                clicked => {
+                                    UiState.note("info", "Восстановление пароля пока недоступно", "Сервис аккаунтов ещё не отправляет письма. Ничего не отправлено.");
+                                }
+                            }
+                        }
+                    }
+                    if root.v == "forgotSent": VerticalLayout {
+                        Title {
+                            title: "Проверьте почту";
+                            text: "Если такой аккаунт есть, ссылка придёт на \{UiState.email-masked} в течение пары минут. Она действует один час.";
+                        }
+                        HorizontalLayout {
+                            padding-top: 32px;
+                            alignment: start;
+                            Btn {
+                                text: "Ко входу";
+                                size: "lg";
+                                clicked => {
+                                    UiState.auth-view = "signin";
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    padding-top: 32px;
+                    min-height: 64px;
+                    width: min(400px, parent.width - (root.compact ? 80px : 128px));
+                    if root.v == "signin" || root.v == "saved" || root.v == "register": HorizontalLayout {
+                        alignment: start;
+                        Text {
+                            text: root.v == "register" ? "Уже есть DreamRP ID? " : "Нет DreamRP ID? ";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            vertical-alignment: bottom;
+                            height: 32px;
+                            y: parent.height - self.height;
+                        }
+                        VerticalLayout {
+                            alignment: end;
+                            TextLink {
+                                text: root.v == "register" ? "Войти" : "Создать";
+                                tone: "coral";
+                                clicked => {
+                                    UiState.account-error = "";
+                                    UiState.auth-view = root.v == "register" ? "signin" : "register";
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        Text {
+                            height: 32px;
+                            text: "Проект сообщества DreamRP";
+                            color: Theme.mute;
+                            font-size: Theme.text-cap;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ArtPanel {
+        x: root.compact ? 460px : 540px;
+        width: root.width - self.x;
+    }
+}

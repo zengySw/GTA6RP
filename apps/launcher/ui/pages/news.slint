@@ -1,0 +1,370 @@
+// News (prototype pages/News.tsx): lead story with a horizontal veil, two
+// side tiles, then the archive. Stories open in the article modal.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, NewsItem } from "../state.slint";
+import { Ico, Chip, Photo, Skeleton, Segmented, PageHeader, PageScroll, Para } from "../components/atoms.slint";
+
+component Unread inherits Rectangle {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.coral;
+}
+
+component Featured inherits Rectangle {
+    in property <NewsItem> item;
+    border-radius: Theme.r-media;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    Photo {
+        shot: root.item.shot;
+        zoom-boost: touch.has-hover ? 1.02 : 1;
+        animate zoom-boost { duration: 700ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    Rectangle {
+        background: Theme.grade-left-wide;
+    }
+    Rectangle {
+        y: parent.height * 2 / 3;
+        height: parent.height / 3;
+        background: Theme.grade-card;
+        opacity: 0.7;
+    }
+    VerticalLayout {
+        x: 32px;
+        width: min(520px, parent.width - 64px);
+        y: parent.height - 32px - self.preferred-height;
+        height: self.preferred-height;
+        spacing: 0;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Chip {
+                text: root.item.category;
+                tone: "brand";
+                on-image: true;
+            }
+            Text {
+                text: root.item.date;
+                color: Theme.fg-2;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "clock";
+                    size: 14px;
+                    tint: Theme.fg-2;
+                }
+                Text {
+                    text: root.item.read-time;
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+            }
+            if !root.item.read: Unread {
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Rectangle {
+            height: 16px;
+        }
+        Para {
+            text: root.item.title;
+            color: Theme.fg;
+            font-family: Theme.font-display;
+            font-size: Theme.text-title;
+            font-weight: 600;
+            line-height: 1.12;
+            letter-spacing: -0.02 * Theme.text-title;
+        }
+        Rectangle {
+            height: 12px;
+        }
+        Para {
+            text: root.item.excerpt;
+            font-size: Theme.text-lead;
+            line-height: 1.55;
+            max-lines: 2;
+        }
+        HorizontalLayout {
+            padding-top: 20px;
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: "Читать";
+                color: Theme.fg;
+                font-size: Theme.text-body;
+                font-weight: 500;
+            }
+            Ico {
+                y: (parent.height - self.height) / 2;
+                name: "arrow-right";
+                size: 16px;
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            UiState.open-article(root.item.idx);
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <NewsItem> item;
+    border-radius: Theme.r-media;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    Photo {
+        shot: root.item.shot;
+        zoom-boost: touch.has-hover ? 1.03 : 1;
+        animate zoom-boost { duration: 700ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    Rectangle {
+        background: Theme.grade-card;
+    }
+    Chip {
+        x: 20px;
+        y: 16px;
+        text: root.item.category;
+        tone: "brand";
+        on-image: true;
+    }
+    VerticalLayout {
+        x: 24px;
+        width: parent.width - 48px;
+        y: parent.height - 20px - self.preferred-height;
+        height: self.preferred-height;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.item.date;
+                color: Theme.fg-2;
+                font-size: Theme.text-cap;
+            }
+            if !root.item.read: Unread {
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Para {
+            text: root.item.title;
+            color: Theme.fg;
+            font-size: Theme.text-h3;
+            font-weight: 600;
+            line-height: 1.3;
+            max-lines: 2;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            UiState.open-article(root.item.idx);
+        }
+    }
+}
+
+component ArchiveCard inherits Rectangle {
+    in property <NewsItem> item;
+    border-radius: Theme.r-media;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+    background: Theme.night-850;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    VerticalLayout {
+        Rectangle {
+            height: root.width / 2;
+            clip: true;
+            Photo {
+                shot: root.item.shot;
+                zoom-boost: touch.has-hover ? 1.03 : 1;
+                animate zoom-boost { duration: 700ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            }
+        }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 0;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: root.item.category;
+                    color: Theme.coral;
+                    font-size: Theme.text-cap;
+                    font-weight: 500;
+                }
+                Text {
+                    text: root.item.date;
+                    color: Theme.mute;
+                    font-size: Theme.text-cap;
+                }
+                if !root.item.read: Unread {
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            Rectangle {
+                height: 8px;
+            }
+            Para {
+                text: root.item.title;
+                color: Theme.fg;
+                font-size: Theme.text-h3;
+                font-weight: 600;
+                line-height: 1.3;
+                max-lines: 2;
+            }
+            Rectangle {
+                height: 6px;
+            }
+            Para {
+                text: root.item.excerpt;
+                color: Theme.mute;
+                max-lines: 2;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            UiState.open-article(root.item.idx);
+        }
+    }
+}
+
+export component NewsPage inherits Rectangle {
+    in property <length> win-w;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <int> count: UiState.news-visible.length;
+    property <int> side: max(0, min(2, root.count - 1));
+    property <int> archive: max(0, root.count - 3);
+    property <length> inner: root.width - 2 * root.gutter;
+    property <length> col-w: (root.inner - 40px) / 3;
+    property <length> card-h: root.col-w / 2 + 168px;
+    property <int> archive-rows: Math.ceil(root.archive / 3);
+    PageScroll {
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: root.width;
+            padding-left: root.gutter;
+            padding-right: root.gutter;
+            padding-top: 32px;
+            padding-bottom: 40px;
+            spacing: 0;
+            PageHeader {
+                title: "Новости";
+                sub: "События города, обновления и заметки команды";
+                Segmented {
+                    labels: ["Все", "События", "Обновления", "Геймплей", "Экономика", "Серверы"];
+                    values: ["all", "Событие", "Обновление", "Геймплей", "Экономика", "Серверы"];
+                    value: UiState.news-filter;
+                    changed(v) => {
+                        UiState.set-news-filter(v);
+                    }
+                }
+            }
+            Rectangle {
+                height: 28px;
+            }
+            if UiState.loading: HorizontalLayout {
+                height: 440px;
+                spacing: 20px;
+                Rectangle {
+                    width: root.col-w * 2 + 20px;
+                    border-radius: Theme.r-media;
+                    background: Theme.night-850;
+                    VerticalLayout {
+                        x: 32px;
+                        y: parent.height - 32px - self.preferred-height;
+                        height: self.preferred-height;
+                        width: parent.width * 0.46;
+                        spacing: 12px;
+                        Skeleton {
+                            width: 128px;
+                            height: 24px;
+                        }
+                        Skeleton {
+                            height: 32px;
+                        }
+                        Skeleton {
+                            width: parent.width * 0.8;
+                            height: 32px;
+                        }
+                        Skeleton {
+                            width: parent.width * 0.6;
+                            height: 16px;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 20px;
+                    for i in 2: Rectangle {
+                        border-radius: Theme.r-media;
+                        background: Theme.night-850;
+                        VerticalLayout {
+                            x: 24px;
+                            width: parent.width - 48px;
+                            y: parent.height - 20px - self.preferred-height;
+                            height: self.preferred-height;
+                            spacing: 10px;
+                            Skeleton {
+                                width: 80px;
+                                height: 12px;
+                            }
+                            Skeleton {
+                                height: 20px;
+                            }
+                        }
+                    }
+                }
+            }
+            if !UiState.loading && root.count > 0: Rectangle {
+                height: 440px;
+                for item[i] in UiState.news-visible: Rectangle {
+                    x: i == 0 ? 0 : root.col-w * 2 + 40px;
+                    y: i == 0 || root.side == 1 ? 0 : (i - 1) * 230px;
+                    width: i == 0 ? (root.side == 0 ? parent.width : root.col-w * 2 + 20px) : root.col-w;
+                    height: i == 0 || root.side == 1 ? 440px : 210px;
+                    visible: i <= 2;
+                    if i == 0: Featured {
+                        item: item;
+                    }
+                    if i > 0 && i <= 2: Tile {
+                        item: item;
+                    }
+                }
+            }
+            if !UiState.loading && root.archive > 0: VerticalLayout {
+                padding-top: 40px;
+                spacing: 16px;
+                Text {
+                    text: "Ранее";
+                    color: Theme.fg;
+                    font-size: Theme.text-h3;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    height: root.archive-rows * root.card-h + (root.archive-rows - 1) * 20px;
+                    for item[i] in UiState.news-visible: ArchiveCard {
+                        visible: i >= 3;
+                        x: Math.mod(max(0, i - 3), 3) * (root.col-w + 20px);
+                        y: Math.floor(max(0, i - 3) / 3) * (root.card-h + 20px);
+                        width: root.col-w;
+                        height: root.card-h;
+                        item: item;
+                    }
+                }
+            }
+        }
+    }
+}

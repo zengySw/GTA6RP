@@ -1,0 +1,525 @@
+// Profile (prototype pages/Profile.tsx): the DreamRP ID card over the photo of
+// the player's server, play time, characters and security. All values are
+// SAMPLE data (sample_content.rs); sign-in itself is real (auth_client.rs).
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Art, CharacterInfo, DayInfo } from "../state.slint";
+import { Ico, Dot, Chip, Photo, Btn, IconBtn, IconTile, Mark, Card, PageHeader, PageScroll, Para } from "../components/atoms.slint";
+import { Row, Group } from "../components/rows.slint";
+
+component IdCard inherits Rectangle {
+    in property <bool> compact;
+    property <bool> show-id;
+    width: root.compact ? 392px : 440px;
+    height: 264px;
+    border-radius: Theme.r-media;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    background: Theme.night-800;
+    clip: true;
+    Photo {
+        shot: UiState.selected().shot;
+        img-opacity: 0.4;
+    }
+    Rectangle {
+        background: Theme.grade-left;
+    }
+    VerticalLayout {
+        padding: 24px;
+        HorizontalLayout {
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                horizontal-stretch: 1;
+                Mark {
+                    y: (parent.height - self.height) / 2;
+                    size: 28px;
+                }
+                Text {
+                    text: "DreamRP ID";
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+            Chip {
+                y: (parent.height - self.height) / 2;
+                text: UiState.tier;
+                tone: "brand";
+                on-image: true;
+            }
+        }
+        HorizontalLayout {
+            padding-top: 24px;
+            spacing: 20px;
+            Rectangle {
+                width: 84px;
+                height: 84px;
+                border-radius: Theme.r-media;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Art.avatar;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    border-radius: Theme.r-media;
+                    border-width: 1px;
+                    border-color: #ffffff26;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: UiState.nick;
+                    color: Theme.fg;
+                    font-family: Theme.font-display;
+                    font-size: Theme.text-h2;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: "Уровень \{UiState.level} · в городе с \{UiState.since}";
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: root.show-id ? UiState.dream-id-full : UiState.dream-id;
+                color: Theme.fg;
+                font-family: Theme.font-mono;
+                font-size: Theme.text-ui;
+                letter-spacing: 0.6px;
+                vertical-alignment: center;
+            }
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                size: 32px;
+                glyph: 16px;
+                variant: "ghost";
+                icon: root.show-id ? "eye-off" : "eye";
+                label: root.show-id ? "Скрыть ID" : "Показать ID";
+                clicked => {
+                    root.show-id = !root.show-id;
+                }
+            }
+            IconBtn {
+                y: (parent.height - self.height) / 2;
+                size: 32px;
+                glyph: 15px;
+                variant: "ghost";
+                icon: "copy";
+                label: "Скопировать ID";
+                clicked => {
+                    UiState.note("success", "DreamRP ID скопирован", "");
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Dot {
+                    y: (parent.height - self.height) / 2;
+                    tone: "ok";
+                    size: 7px;
+                    ring: true;
+                }
+                Text {
+                    text: "В сети";
+                    color: Theme.ok;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+component PlayTime inherits Card {
+    in property <bool> compact;
+    in property <length> win-w;
+    HorizontalLayout {
+        padding: 24px;
+        spacing: 32px;
+        VerticalLayout {
+            width: root.compact ? 168px : 220px;
+            spacing: 0;
+            Text {
+                text: "Всего в игре";
+                color: Theme.mute;
+                font-size: Theme.text-small;
+            }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: UiState.hours-total;
+                    color: Theme.fg;
+                    font-family: Theme.font-display;
+                    font-size: root.compact ? Theme.text-display : Theme.text-num;
+                    font-weight: 500;
+                    letter-spacing: -0.04 * self.font-size;
+                    vertical-alignment: bottom;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 8px;
+                    Text {
+                        text: "ч";
+                        color: Theme.mute;
+                        font-family: Theme.font-display;
+                        font-size: Theme.text-h2;
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+            HorizontalLayout {
+                spacing: 24px;
+                for stat in [{ v: "\{UiState.sessions}", k: "сессии" }, { v: UiState.avg-session, k: "в среднем" }]: VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: stat.v;
+                        color: Theme.fg;
+                        font-size: Theme.text-h3;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: stat.k;
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 16px;
+            HorizontalLayout {
+                Text {
+                    text: "Последние 14 дней";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "\{UiState.hours-two-weeks} ч";
+                    color: Theme.fg;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: max(6px, min(14px, root.win-w * 0.007));
+                for d in UiState.days: VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    alignment: end;
+                    spacing: 8px;
+                    if d.top: Text {
+                        text: d.hours-text;
+                        color: Theme.coral;
+                        font-size: Theme.text-cap;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        height: max(3px, Math.round(d.ratio * 120) * 1px);
+                        border-top-left-radius: 6px;
+                        border-top-right-radius: 6px;
+                        border-bottom-left-radius: 2px;
+                        border-bottom-right-radius: 2px;
+                        background: d.top ? Theme.coral : d.empty ? Theme.night-700 : Theme.night-600;
+                    }
+                    Text {
+                        text: d.label;
+                        color: d.top ? Theme.fg : Theme.mute;
+                        font-size: Theme.text-cap;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component CharacterCard inherits Card {
+    in property <CharacterInfo> c;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: 124px;
+            Photo {
+                shot: root.c.shot;
+            }
+            Rectangle {
+                background: Theme.grade-card;
+            }
+            Chip {
+                x: 16px;
+                y: 12px;
+                text: root.c.server;
+                on-image: true;
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 16px;
+            padding-top: 14px;
+            spacing: 4px;
+            Text {
+                text: root.c.name;
+                color: Theme.fg;
+                font-size: Theme.text-h3;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Para {
+                text: root.c.role;
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                line-height: 1.45;
+                max-lines: 2;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 16px;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: "ур. \{root.c.level} · был \{root.c.last}";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    vertical-alignment: bottom;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.c.cash;
+                    color: Theme.fg;
+                    font-size: Theme.text-ui;
+                    font-weight: 600;
+                }
+            }
+        }
+    }
+}
+
+export component ProfilePage inherits Rectangle {
+    in property <length> win-w;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <int> free-slots: max(0, UiState.slots - UiState.characters.length);
+    PageScroll {
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: root.width;
+            padding-left: root.gutter;
+            padding-right: root.gutter;
+            padding-top: 32px;
+            padding-bottom: 40px;
+            PageHeader {
+                title: "Профиль";
+                Text {
+                    text: "Сменить ник можно через \{UiState.nick-change-in}";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                    vertical-alignment: center;
+                }
+                Btn {
+                    text: "Изменить ник";
+                    icon: "pencil";
+                    icon-size: 15px;
+                    enabled: false;
+                }
+                Btn {
+                    text: "Выйти";
+                    icon: "log-out";
+                    icon-size: 15px;
+                    variant: "ghost";
+                    clicked => {
+                        UiState.open-modal("logout", 0);
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 28px;
+                spacing: 24px;
+                IdCard {
+                    compact: root.compact;
+                }
+                PlayTime {
+                    horizontal-stretch: 1;
+                    compact: root.compact;
+                    win-w: root.win-w;
+                }
+            }
+            HorizontalLayout {
+                padding-top: 36px;
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        min-height: 32px;
+                        Text {
+                            text: "Персонажи";
+                            color: Theme.fg;
+                            font-size: Theme.text-h3;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: "\{UiState.characters.length} из \{UiState.slots} мест";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 16px;
+                        for c in UiState.characters: CharacterCard {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            c: c;
+                        }
+                        for i in root.free-slots: Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            border-radius: Theme.r-card;
+                            border-width: 1px;
+                            border-color: Theme.line-strong;
+                            VerticalLayout {
+                                padding: 16px;
+                                alignment: end;
+                                spacing: 0;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    Rectangle {
+                                        width: 40px;
+                                        height: 40px;
+                                        border-radius: Theme.r-thumb;
+                                        background: Theme.night-800;
+                                        Ico {
+                                            name: "plus";
+                                            size: 18px;
+                                            tint: Theme.mute;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    height: 16px + 22px;
+                                    vertical-alignment: bottom;
+                                    text: "Свободное место";
+                                    color: Theme.fg-2;
+                                    font-size: Theme.text-h3;
+                                    font-weight: 600;
+                                }
+                                Para {
+                                    text: "Персонажа создают при первом входе на сервер";
+                                    color: Theme.mute;
+                                    font-size: Theme.text-small;
+                                    line-height: 1.45;
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    width: root.compact ? 360px : 420px;
+                    spacing: 0;
+                    HorizontalLayout {
+                        min-height: 32px;
+                        Text {
+                            text: "Безопасность";
+                            color: Theme.fg;
+                            font-size: Theme.text-h3;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Group {
+                        top: 12px;
+                        Row {
+                            first: true;
+                            icon: "shield-check";
+                            tone: UiState.two-fa ? "ok" : "warn";
+                            title: "Вход с кодом";
+                            text: UiState.two-fa ? "Код из приложения при каждом входе" : "Выключен: хватит одного пароля";
+                            toggle: true;
+                            checked: UiState.two-fa;
+                            toggled => {
+                                if UiState.two-fa {
+                                    UiState.open-modal("twofaOff", 0);
+                                } else {
+                                    UiState.two-fa = true;
+                                }
+                            }
+                        }
+                        Row {
+                            icon: "mail";
+                            title: "Почта";
+                            text: UiState.email-masked;
+                            mono-text: true;
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Изменить";
+                                size: "sm";
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.note("info", "Смена почты", "Появится вместе с профилем на сервере.");
+                                }
+                            }
+                        }
+                        Row {
+                            icon: "key-round";
+                            title: "Пароль";
+                            text: "Изменён \{UiState.password-changed}";
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Сменить";
+                                size: "sm";
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.note("info", "Смена пароля", "Появится вместе с профилем на сервере.");
+                                }
+                            }
+                        }
+                        Row {
+                            icon: "discord";
+                            title: "Discord";
+                            text: "vince.moreno · привязан";
+                            Btn {
+                                y: (parent.height - self.height) / 2;
+                                text: "Отвязать";
+                                size: "sm";
+                                variant: "ghost";
+                                clicked => {
+                                    UiState.note("info", "Отвязать Discord", "Появится вместе с профилем на сервере.");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

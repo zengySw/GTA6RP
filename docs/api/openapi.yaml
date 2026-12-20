@@ -42,6 +42,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/launcher/release:
+    get:
+      operationId: getLauncherRelease
+      summary: Read the current launcher release metadata
+      description: >-
+        The metadata is signed by the server with an Ed25519 private key. The
+        client must verify the signature against its own public verification key
+        before trusting the version, size, or download URL. Unsigned metadata is
+        rejected by the client.
+      responses:
+        '200':
+          description: Signed launcher release metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LauncherRelease'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          description: The release metadata could not be signed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                releaseSigningFailed:
+                  value:
+                    error:
+                      code: release_signing_failed
+                      message: Launcher release metadata could not be signed
+                      request_id: null
+        '503':
+          description: >-
+            The server cannot publish a release: the signing key is not
+            configured, or the configured release is not usable. The error code
+            tells the two cases apart.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                releaseNotConfigured:
+                  value:
+                    error:
+                      code: release_not_configured
+                      message: Launcher release signing is not configured
+                      request_id: null
+                releaseInvalidConfiguration:
+                  value:
+                    error:
+                      code: release_invalid_configuration
+                      message: Launcher release configuration is invalid
+                      request_id: null
   /api/v1/auth/register:
     post:
       operationId: registerAccount
@@ -296,6 +349,63 @@ components:
           const: gta6rp-api
         version:
           type: string
+    LauncherVersion:
+      type: object
+      additionalProperties: false
+      required: [major, minor, patch, pre, build]
+      properties:
+        major:
+          type: integer
+          minimum: 0
+        minor:
+          type: integer
+          minimum: 0
+        patch:
+          type: integer
+          minimum: 0
+        pre:
+          type: [string, 'null']
+        build:
+          type: [string, 'null']
+    LauncherRelease:
+      type: object
+      additionalProperties: false
+      required: [version, channel, manifest_url, size, sha256, release_notes_url, min_supported_version, signature]
+      properties:
+        version:
+          $ref: '#/components/schemas/LauncherVersion'
+        channel:
+          type: string
+          enum: [Stable, Beta]
+        manifest_url:
+          type: string
+          format: uri
+        size:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        release_notes_url:
+          type: [string, 'null']
+          format: uri
+        min_supported_version:
+          oneOf:
+            - $ref: '#/components/schemas/LauncherVersion'
+            - type: 'null'
+        signature:
+          type: object
+          additionalProperties: false
+          required: [algorithm, key_id, value]
+          properties:
+            algorithm:
+              type: string
+              const: Ed25519
+            key_id:
+              type: string
+            value:
+              type: string
+              pattern: '^[0-9a-f]{128}$'
     ErrorEnvelope:
       type: object
       additionalProperties: false

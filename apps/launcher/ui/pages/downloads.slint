@@ -1,0 +1,1040 @@
+// Downloads (prototype pages/Downloads.tsx + components/downloads/*): the
+// season key-art band with a second horizon, the task card (one body per play
+// state; the dock owns the controls), client packages and the changelog.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Fmt, ReleaseInfo, PackageInfo } from "../state.slint";
+import { Ico, Dot, Chip, Photo, Btn, Toggle, ProgressBar, Spinner, Callout, Sparkline, Card, HLine, PageScroll, Para } from "../components/atoms.slint";
+
+component KeyArtBand inherits Rectangle {
+    in property <length> gutter;
+    in property <length> win-h;
+    height: root.win-h <= 760px ? 136px : 168px;
+    background: Theme.night-950;
+    clip: true;
+    Photo {
+        shot: { img: 0, fx: 0.62, fy: 0.5, zoom: 1.05 };
+    }
+    Rectangle {
+        background: Theme.grade-left;
+    }
+    Rectangle {
+        background: Theme.grade-band;
+    }
+    VerticalLayout {
+        x: root.gutter;
+        width: parent.width - 2 * root.gutter;
+        y: parent.height - 24px - self.preferred-height;
+        height: self.preferred-height;
+        spacing: 8px;
+        Text {
+            text: "Загрузки";
+            color: Theme.fg;
+            font-family: Theme.font-display;
+            font-size: Theme.text-h1;
+            font-weight: 600;
+            letter-spacing: -0.025 * Theme.text-h1;
+        }
+        Text {
+            text: UiState.installed-version != "" ? "Клиент \{UiState.installed-version} · Сезон 2 «Неоновый прилив» · автообновление \{UiState.auto-update ? "включено" : "выключено"}" : "Клиент ещё не установлен · Сезон 2 «Неоновый прилив»";
+            color: Theme.fg-2;
+            font-size: Theme.text-body;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+    if UiState.play.transfer && UiState.play.has-progress: Rectangle {
+        x: 0;
+        y: parent.height - 2px;
+        height: 2px;
+        width: parent.width * UiState.play.progress;
+        background: UiState.play.horizon == "paused" ? #ffffff59 : UiState.play.horizon == "warn" ? Theme.warn : UiState.play.horizon == "bad" ? Theme.bad : Theme.afterglow;
+        animate width { duration: 300ms; }
+    }
+}
+
+// Idle body: tinted icon square, title, text, optional content and actions.
+component Idle inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> tone;
+    in property <string> title;
+    in property <string> text;
+    in property <bool> spin;
+    spacing: 24px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 56px;
+            height: 56px;
+            border-radius: Theme.r-card;
+            background: Theme.tint(root.tone, 0.12);
+            if !root.spin: Ico {
+                name: root.icon;
+                size: 26px;
+                tint: Theme.tone(root.tone);
+            }
+            if root.spin: Spinner {
+                size: 26px;
+                tint: Theme.tone(root.tone);
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 6px;
+        Text {
+            text: root.title;
+            color: Theme.fg;
+            font-size: Theme.text-h2;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if root.text != "": Para {
+            text: root.text;
+            color: Theme.mute;
+        }
+        @children
+    }
+}
+
+component Fact inherits VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <string> key;
+    in property <string> value;
+    in property <bool> mono;
+    spacing: 6px;
+    Text {
+        text: root.key;
+        color: Theme.mute;
+        font-size: Theme.text-cap;
+    }
+    Text {
+        text: root.value;
+        color: Theme.fg;
+        font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+        font-size: root.mono ? Theme.text-small : Theme.text-body;
+        font-weight: 500;
+        overflow: elide;
+    }
+}
+
+component Stat inherits VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <string> key;
+    in property <string> value;
+    in property <string> sub;
+    spacing: 6px;
+    Text {
+        text: root.key;
+        color: Theme.mute;
+        font-size: Theme.text-cap;
+    }
+    Text {
+        text: root.value;
+        color: Theme.fg;
+        font-family: Theme.font-mono;
+        font-size: Theme.text-h2;
+        font-weight: 500;
+        letter-spacing: -0.02 * Theme.text-h2;
+        overflow: elide;
+    }
+    Text {
+        text: root.sub;
+        color: Theme.mute;
+        font-size: Theme.text-small;
+        overflow: elide;
+    }
+}
+
+component Grid4 inherits VerticalLayout {
+    padding-top: 24px;
+    spacing: 20px;
+    HLine { }
+    HorizontalLayout {
+        spacing: 24px;
+        @children
+    }
+}
+
+component ActiveTask inherits VerticalLayout {
+    property <string> key: UiState.play.key;
+    property <bool> downloading: UiState.phase == "downloading";
+    property <bool> live: root.key == "downloading";
+    property <string> reason-tone: root.key == "interrupt:disk" || root.key == "interrupt:signature" ? "bad" : "warn";
+    property <bool> has-reason: root.key == "interrupt:net" || root.key == "interrupt:cdn" || root.key == "interrupt:disk" || root.key == "interrupt:signature";
+    property <string> tone: root.key == "paused" ? "neutral" : root.has-reason ? root.reason-tone : "brand";
+    property <string> task-title: UiState.task == "install" ? "Установка DreamRP" : UiState.task == "repair" ? "Восстановление файлов" : "Обновление \{UiState.latest-version}";
+    property <int> step: UiState.play.progress < 0.4 ? 0 : UiState.play.progress < 0.8 ? 1 : 2;
+    spacing: 0;
+    HorizontalLayout {
+        alignment: start;
+        Chip {
+            text: UiState.play.label;
+            tone: root.tone;
+        }
+    }
+    Text {
+        height: 12px + 27px;
+        vertical-alignment: bottom;
+        text: root.downloading ? root.task-title : UiState.play.title;
+        color: Theme.fg;
+        font-size: Theme.text-h2;
+        font-weight: 600;
+    }
+    Text {
+        height: 6px + 21px;
+        vertical-alignment: bottom;
+        text: root.downloading ? "\{UiState.done-text} из \{UiState.size-text} · \{root.live ? "≈ " + UiState.eta-text : "загрузка стоит"}" : UiState.play.detail;
+        color: Theme.mute;
+        font-size: Theme.text-body;
+    }
+    HorizontalLayout {
+        padding-top: 20px;
+        spacing: 16px;
+        ProgressBar {
+            y: (parent.height - self.height) / 2;
+            horizontal-stretch: 1;
+            value: UiState.play.progress;
+            tone: root.tone;
+        }
+        Text {
+            width: 48px;
+            text: "\{Math.round(UiState.play.progress * 100)}%";
+            color: Theme.fg;
+            font-family: Theme.font-mono;
+            font-size: Theme.text-body;
+            font-weight: 500;
+            horizontal-alignment: right;
+        }
+    }
+    if root.has-reason: VerticalLayout {
+        padding-top: 20px;
+        Callout {
+            icon: root.key == "interrupt:net" ? "wifi-off" : "circle-alert";
+            tone: root.reason-tone;
+            title: root.key == "interrupt:net" ? "Нет сети" : root.key == "interrupt:cdn" ? "Сервер обновлений не отвечает" : root.key == "interrupt:disk" ? "Не хватает места на диске" : "Файлы не прошли проверку подлинности";
+            text: root.key == "interrupt:net" ? "Скачанное сохранено. Продолжим сами, когда сеть вернётся." : root.key == "interrupt:cdn" ? "Повторим через 30 с. Скачанное сохранено." : root.key == "interrupt:disk" ? "Нужно ещё 6,2 ГБ. Очистите кэш или перенесите клиент на другой диск." : "Подпись манифеста не совпала. Загрузка остановлена, ничего не установлено.";
+        }
+    }
+    if root.downloading: Grid4 {
+        Stat {
+            key: "Скорость";
+            value: root.live ? UiState.speed-text : "—";
+            sub: "МБ/с";
+        }
+        Stat {
+            key: "Скачано";
+            value: UiState.done-text;
+            sub: "из \{UiState.size-text}";
+        }
+        Stat {
+            key: "Осталось";
+            value: root.live ? UiState.eta-text : "—";
+            sub: root.live ? "при текущей скорости" : "на паузе";
+        }
+        Stat {
+            key: "Файлы";
+            value: UiState.files-done;
+            sub: "из \{UiState.total-files}";
+        }
+    }
+    if root.downloading: VerticalLayout {
+        padding-top: 20px;
+        Sparkline {
+            line: UiState.speed-line;
+            fill: UiState.speed-fill;
+            muted: !root.live;
+        }
+    }
+    if UiState.phase == "verifying": Grid4 {
+        Stat {
+            key: "Проверено";
+            value: UiState.files-done;
+            sub: "из \{UiState.total-files} файлов";
+        }
+        Stat {
+            key: "Совпало";
+            value: UiState.files-done;
+            sub: "с манифестом";
+        }
+        Stat {
+            key: "Проблемы";
+            value: "0";
+            sub: "пока не найдено";
+        }
+        Stat {
+            key: "Осталось";
+            value: UiState.eta-text;
+            sub: "на этом диске";
+        }
+    }
+    if UiState.phase == "installing": Grid4 {
+        for label[i] in ["Распаковка архивов", "Запись файлов на диск", "Проверка результата"]: HorizontalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            min-width: 0px;
+            spacing: 10px;
+            if i < root.step: Ico {
+                y: (parent.height - self.height) / 2;
+                name: "check";
+                size: 16px;
+                tint: Theme.ok;
+            }
+            if i == root.step: Spinner {
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+            }
+            if i > root.step: Rectangle {
+                width: 16px;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #ffffff40;
+                }
+            }
+            Text {
+                text: label;
+                color: i > root.step ? Theme.mute : Theme.fg;
+                font-size: Theme.text-body;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if UiState.phase == "moving": Grid4 {
+        Text {
+            text: UiState.install-path != "" ? UiState.install-path : UiState.looked-in;
+            color: Theme.mute;
+            font-family: Theme.font-mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+        Ico {
+            name: "arrow-right";
+            size: 16px;
+            tint: Theme.coral;
+        }
+        Text {
+            text: UiState.moving-to;
+            color: Theme.fg;
+            font-family: Theme.font-mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+component FileRows inherits VerticalLayout {
+    padding-top: 20px;
+    HLine { }
+    for f in UiState.damaged-files: VerticalLayout {
+        HorizontalLayout {
+            height: 40px;
+            spacing: 12px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.warn;
+            }
+            Text {
+                text: f.title;
+                color: Theme.fg-2;
+                font-family: Theme.font-mono;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: f.text;
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+            }
+        }
+        HLine { }
+    }
+}
+
+component TaskCard inherits Card {
+    property <string> phase: UiState.phase;
+    VerticalLayout {
+        padding: 28px;
+        if UiState.play.transfer: ActiveTask { }
+        if !UiState.play.transfer && root.phase == "detecting": Idle {
+            icon: "folder-search";
+            tone: "info";
+            title: "Ищем клиент";
+            Text {
+                text: UiState.looked-in;
+                color: Theme.mute;
+                font-family: Theme.font-mono;
+                font-size: Theme.text-small;
+            }
+            HorizontalLayout {
+                padding-top: 14px;
+                alignment: start;
+                ProgressBar {
+                    width: 360px;
+                    scan: true;
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "notFound": Idle {
+            icon: "circle-alert";
+            tone: "warn";
+            title: "Клиент не найден";
+            text: "В \{UiState.looked-in} нет файлов DreamRP. Нужна папка с установленным клиентом.";
+            HorizontalLayout {
+                padding-top: 18px;
+                spacing: 10px;
+                alignment: start;
+                Btn {
+                    text: "Указать другую папку…";
+                    icon: "folder-open";
+                    clicked => {
+                        UiState.open-modal("locate", 0);
+                    }
+                }
+                Btn {
+                    text: "Установить · \{UiState.client-size}";
+                    icon: "download";
+                    clicked => {
+                        UiState.open-modal("install", 0);
+                    }
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "notInstalled": Idle {
+            icon: "download";
+            tone: "brand";
+            title: "Клиент не установлен";
+            text: "Понадобится \{UiState.client-size} на диске. Загрузку можно ставить на паузу и продолжать после перезапуска.";
+            VerticalLayout {
+                padding-top: 14px;
+                HLine { }
+                for p in UiState.packages: VerticalLayout {
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 16px;
+                        Text {
+                            text: p.name;
+                            color: Theme.fg-2;
+                            font-size: Theme.text-body;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: p.size-text;
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HLine { }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 18px;
+                spacing: 10px;
+                alignment: start;
+                Btn {
+                    text: "Установить · \{UiState.client-size}";
+                    icon: "download";
+                    clicked => {
+                        UiState.open-modal("install", 0);
+                    }
+                }
+                Btn {
+                    text: "Указать папку с клиентом…";
+                    icon: "folder-open";
+                    variant: "ghost";
+                    clicked => {
+                        UiState.open-modal("locate", 0);
+                    }
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "update" && UiState.play.key == "updateOptional": Idle {
+            icon: "download";
+            tone: "info";
+            title: "Доступно обновление \{UiState.latest-version}";
+            text: "\{UiState.update-size} · можно играть и на \{UiState.installed-version}. Что изменилось — справа.";
+            HorizontalLayout {
+                padding-top: 18px;
+                alignment: start;
+                Btn {
+                    text: "Обновить сейчас";
+                    icon: "download";
+                    clicked => {
+                        UiState.play-action("update");
+                    }
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "update" && UiState.play.key != "updateOptional": Idle {
+            icon: "download";
+            tone: "warn";
+            title: "Вышло обновление \{UiState.latest-version}";
+            text: "\{UiState.update-size} · нужно для входа на серверы. Установлена \{UiState.installed-version}.";
+            VerticalLayout {
+                padding-top: 14px;
+                Rectangle {
+                    border-radius: Theme.r-ctl;
+                    border-width: 1px;
+                    border-color: auto-touch.has-hover ? Theme.line-strong : Theme.line;
+                    background: Theme.night-800;
+                    accessible-role: switch;
+                    accessible-checked: UiState.auto-update;
+                    accessible-label: "Обновлять автоматически";
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 16px;
+                        Ico {
+                            y: (parent.height - self.height) / 2;
+                            name: "refresh";
+                            size: 17px;
+                            tint: Theme.mute;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text {
+                                text: "Обновлять автоматически";
+                                color: Theme.fg;
+                                font-size: Theme.text-body;
+                                font-weight: 500;
+                            }
+                            Text {
+                                text: "Тогда следующие обновления скачаются сами, без этой кнопки";
+                                color: Theme.mute;
+                                font-size: Theme.text-small;
+                                overflow: elide;
+                            }
+                        }
+                        Toggle {
+                            y: (parent.height - self.height) / 2;
+                            checked: UiState.auto-update;
+                        }
+                    }
+                    auto-touch := TouchArea {
+                        clicked => {
+                            UiState.auto-update = !UiState.auto-update;
+                            UiState.setting-changed("auto-update");
+                        }
+                    }
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "repair": Idle {
+            icon: "wrench";
+            tone: "warn";
+            title: "Нужно восстановить 3 файла";
+            text: "Эти файлы не совпали с подписанным манифестом. Скачаем заново только их, 212 МБ.";
+            FileRows { }
+        }
+        if !UiState.play.transfer && root.phase == "error": Idle {
+            icon: "circle-alert";
+            tone: "bad";
+            title: "Последний запуск не удался";
+            text: "Игровой клиент не ответил за 15 секунд (\{UiState.error-code}). Проверка файлов обычно помогает.";
+            HorizontalLayout {
+                padding-top: 18px;
+                spacing: 10px;
+                alignment: start;
+                Btn {
+                    text: "Проверить файлы";
+                    icon: "shield-check";
+                    clicked => {
+                        UiState.play-action("verify");
+                    }
+                }
+                Btn {
+                    text: "Подробнее";
+                    icon: "info";
+                    variant: "ghost";
+                    clicked => {
+                        UiState.open-modal("error", 0);
+                    }
+                }
+            }
+        }
+        if !UiState.play.transfer && root.phase == "running": Idle {
+            icon: "gamepad";
+            tone: "ok";
+            title: "Игра запущена";
+            text: "Пока игра открыта, проверка и обновление недоступны.";
+        }
+        if !UiState.play.transfer && root.phase == "launching": Idle {
+            spin: true;
+            tone: "brand";
+            title: "Идёт запуск";
+            text: "Проверка и обновление станут доступны, когда игра закроется.";
+        }
+        if !UiState.play.transfer && root.phase == "ready": Idle {
+            icon: "circle-check";
+            tone: "ok";
+            title: "Всё готово к игре";
+            text: "Файлы совпадают с подписанным манифестом. Обновлений нет.";
+            HorizontalLayout {
+                padding-top: 18px;
+                spacing: 10px;
+                alignment: start;
+                Btn {
+                    text: "Проверить файлы";
+                    icon: "shield-check";
+                    clicked => {
+                        UiState.play-action("verify");
+                    }
+                }
+                Btn {
+                    text: UiState.checking ? "Ищем обновления…" : "Проверить обновления";
+                    icon: "refresh";
+                    icon-size: 15px;
+                    spin-icon: UiState.checking;
+                    enabled: !UiState.checking;
+                    clicked => {
+                        UiState.play-action("check-updates");
+                    }
+                }
+            }
+            Grid4 {
+                Fact {
+                    key: "Версия";
+                    value: UiState.installed-version;
+                    mono: true;
+                }
+                Fact {
+                    key: "Файлы";
+                    value: UiState.total-files;
+                }
+                Fact {
+                    key: "Размер";
+                    value: UiState.client-size;
+                }
+                Fact {
+                    key: "Проверено";
+                    value: UiState.last-verified;
+                }
+            }
+        }
+    }
+}
+
+component Packages inherits Card {
+    in property <bool> compact;
+    property <bool> auto: UiState.phase == "verifying" || UiState.phase == "repair" || UiState.phase == "update" || ((UiState.phase == "downloading" || UiState.phase == "installing") && UiState.task == "install");
+    property <bool> shown: UiState.packages-open || root.auto;
+    VerticalLayout {
+        Rectangle {
+            min-height: 56px;
+            accessible-role: button;
+            accessible-label: "Пакеты клиента";
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 16px;
+                Text {
+                    text: "Пакеты клиента";
+                    color: Theme.fg;
+                    font-size: Theme.text-h3;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "\{UiState.packages-summary} · ";
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: UiState.install-path != "" ? UiState.install-path : UiState.looked-in;
+                        color: Theme.mute;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.text-small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+                if !root.auto: HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.shown ? "Скрыть" : "Показать";
+                        color: Theme.fg-2;
+                        font-size: Theme.text-small;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                    Ico {
+                        y: (parent.height - self.height) / 2;
+                        name: root.shown ? "chevron-up" : "chevron-down";
+                        size: 16px;
+                        tint: Theme.fg-2;
+                    }
+                }
+            }
+            TouchArea {
+                enabled: !root.auto;
+                clicked => {
+                    UiState.packages-open = !UiState.packages-open;
+                }
+            }
+        }
+        if !root.shown: VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-bottom: 20px;
+            spacing: 12px;
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                clip: true;
+                HorizontalLayout {
+                    spacing: 3px;
+                    for p[i] in UiState.packages: Rectangle {
+                        horizontal-stretch: p.share;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        background: i == 0 ? #ffffff9e : i == 1 ? #ffffff6b : i == 2 ? #ffffff47 : i == 3 ? #ffffff2e : #ffffff1a;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 20px;
+                alignment: start;
+                for p[i] in UiState.packages: HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: i == 0 ? #ffffff9e : i == 1 ? #ffffff6b : i == 2 ? #ffffff47 : i == 3 ? #ffffff2e : #ffffff1a;
+                    }
+                    Text {
+                        text: p.name;
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                    }
+                    Text {
+                        text: p.size-text;
+                        color: Theme.fg-2;
+                        font-size: Theme.text-small;
+                    }
+                }
+            }
+        }
+        if root.shown: HLine { }
+        if root.shown: VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            for p[i] in UiState.packages: VerticalLayout {
+                if i > 0: HLine { }
+                HorizontalLayout {
+                    height: 48px;
+                    spacing: 16px;
+                    Rectangle {
+                        width: 20px;
+                        if p.state == "ok": Ico {
+                            name: "circle-check";
+                            size: 17px;
+                            tint: Theme.ok;
+                        }
+                        if p.state == "active": Spinner {
+                            size: 17px;
+                        }
+                        if p.state == "wait": Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: #ffffff33;
+                        }
+                        if p.state == "patch": Ico {
+                            name: "download";
+                            size: 16px;
+                            tint: Theme.warn;
+                        }
+                        if p.state == "bad": Ico {
+                            name: "triangle-alert";
+                            size: 16px;
+                            tint: Theme.warn;
+                        }
+                    }
+                    Text {
+                        text: p.name;
+                        color: Theme.fg;
+                        font-size: Theme.text-body;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if p.state == "active" && UiState.phase == "verifying" && !root.compact: ProgressBar {
+                        y: (parent.height - self.height) / 2;
+                        width: 96px;
+                        height: 3px;
+                        value: p.local;
+                    }
+                    if !root.compact: Text {
+                        width: 112px;
+                        text: p.files-text;
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 64px;
+                        text: p.size-text;
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 120px;
+                        text: p.state == "active" ? (UiState.phase == "verifying" ? "Проверяем" : UiState.phase == "installing" ? "Записываем" : "Скачиваем") : p.state == "ok" ? "Готов" : p.state == "wait" ? "В очереди" : p.state == "patch" ? "Есть обновление" : "Повреждён";
+                        color: p.state == "ok" ? Theme.ok : p.state == "active" ? Theme.coral : p.state == "wait" ? Theme.mute : Theme.warn;
+                        font-size: Theme.text-small;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+component Release inherits Rectangle {
+    in property <ReleaseInfo> r;
+    in property <bool> last;
+    out property <length> body-h: body.preferred-height;
+    height: root.body-h + 24px;
+    if !root.last: Rectangle {
+        x: 5px;
+        y: 18px;
+        width: 1px;
+        height: root.height - 18px + 6px;
+        background: Theme.line-strong;
+    }
+    Rectangle {
+        x: -4px;
+        y: 2px;
+        width: 19px;
+        height: 19px;
+        border-radius: 9.5px;
+        background: Theme.night-850;
+        Rectangle {
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: root.r.installed ? Theme.ok : root.r.available ? Theme.coral : Theme.night-600;
+        }
+    }
+    body := VerticalLayout {
+        x: 28px;
+        y: 0;
+        width: root.width - 28px;
+        spacing: 0;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.r.version;
+                color: Theme.fg;
+                font-family: Theme.font-mono;
+                font-size: Theme.text-ui;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.r.title;
+                color: Theme.fg-2;
+                font-size: Theme.text-body;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            if root.r.installed: Chip {
+                text: "Установлена";
+                tone: "ok";
+            }
+            if root.r.available: Chip {
+                text: "Доступна";
+                tone: "warn";
+            }
+        }
+        Text {
+            height: 6px + 16px;
+            vertical-alignment: bottom;
+            text: "\{root.r.date} · \{root.r.size}";
+            color: Theme.mute;
+            font-size: Theme.text-cap;
+        }
+        VerticalLayout {
+            padding-top: 12px;
+            spacing: 8px;
+            for c in root.r.changes: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    padding-top: 3px;
+                    alignment: start;
+                    Ico {
+                        name: c.kind == "new" ? "plus" : c.kind == "fix" ? "wrench" : "arrow-up";
+                        size: 13px;
+                        tint: c.kind == "new" ? Theme.coral : c.kind == "fix" ? Theme.ok : Theme.info;
+                    }
+                }
+                Text {
+                    text: c.text;
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+component Changelog inherits Card {
+    in property <bool> compact;
+    property <int> total: UiState.releases.length;
+    property <bool> hotfix-first: UiState.releases.length > 0 && UiState.releases[0].available;
+    property <int> limit: UiState.installed-version == "" ? 1 : UiState.changelog-all ? root.total : root.hotfix-first || (UiState.releases.length > 0 && UiState.releases[0].version == "1.4.4") ? 3 : 2;
+    property <int> hidden: root.total - root.limit;
+    VerticalLayout {
+        HorizontalLayout {
+            height: 56px;
+            padding-left: 24px;
+            padding-right: 24px;
+            Text {
+                text: "Что нового";
+                color: Theme.fg;
+                font-size: Theme.text-h3;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if !root.compact: HorizontalLayout {
+                spacing: 12px;
+                for k[i] in ["Новое", "Исправлено", "Улучшено"]: HorizontalLayout {
+                    spacing: 6px;
+                    Ico {
+                        y: (parent.height - self.height) / 2;
+                        name: i == 0 ? "plus" : i == 1 ? "wrench" : "arrow-up";
+                        size: 12px;
+                        tint: i == 0 ? Theme.coral : i == 1 ? Theme.ok : Theme.info;
+                    }
+                    Text {
+                        text: k;
+                        color: Theme.mute;
+                        font-size: Theme.text-cap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        HLine { }
+        VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 20px;
+            padding-bottom: 8px;
+            for r[i] in UiState.releases: Release {
+                visible: i < root.limit;
+                height: i < root.limit ? self.body-h + 24px : 0;
+                r: r;
+                last: i == root.limit - 1;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        if UiState.installed-version != "" && (root.hidden > 0 || UiState.changelog-all): Rectangle {
+            height: 48px;
+            background: more.has-hover ? #ffffff08 : transparent;
+            HLine {
+                y: 0;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: UiState.changelog-all ? "Свернуть" : "Все версии · ещё \{root.hidden} \{Fmt.plural(root.hidden, "версия", "версии", "версий")}";
+                    color: more.has-hover ? Theme.fg : Theme.fg-2;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: UiState.changelog-all ? "chevron-up" : "chevron-down";
+                    size: 15px;
+                    tint: Theme.fg-2;
+                }
+            }
+            more := TouchArea {
+                clicked => {
+                    UiState.changelog-all = !UiState.changelog-all;
+                }
+            }
+        }
+    }
+}
+
+export component DownloadsPage inherits Rectangle {
+    in property <length> win-w;
+    in property <length> win-h;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <bool> show-packages: (UiState.installed-version != "" || UiState.task == "install") && UiState.phase != "notInstalled" && UiState.phase != "notFound" && UiState.phase != "detecting";
+    PageScroll {
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: root.width;
+            KeyArtBand {
+                gutter: root.gutter;
+                win-h: root.win-h;
+            }
+            HorizontalLayout {
+                padding-left: root.gutter;
+                padding-right: root.gutter;
+                padding-top: 24px;
+                padding-bottom: 32px;
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 20px;
+                    TaskCard { }
+                    if root.show-packages: Packages {
+                        vertical-stretch: 1;
+                        compact: root.compact;
+                    }
+                }
+                Changelog {
+                    width: root.compact ? 320px : max(340px, min(460px, root.win-w * 0.28));
+                    compact: root.compact;
+                }
+            }
+        }
+    }
+}

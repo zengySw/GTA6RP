@@ -1,0 +1,612 @@
+// Shared UI state. Rust fills and reads it through `window.global::<UiState>()`.
+// Nothing here performs I/O: long-running work lives in the core and arrives
+// through app_bridge; callbacks only forward user intent. Servers, news,
+// releases and profile values are SAMPLE data from mock_data.rs.
+
+// One intentional crop of a photo (DESIGN.md «A Shot»): focus point, zoom
+// around it and an optional server mood. `img` indexes `Art.pic`.
+export struct Shot {
+    img: int,
+    fx: float,
+    fy: float,
+    zoom: float,
+    mood: color,
+    has-mood: bool,
+}
+
+export struct ServerInfo {
+    // Index in the full catalog (the visible list is a filtered copy).
+    idx: int,
+    id: string,
+    name: string,
+    district: string,
+    long-text: string,
+    online: int,
+    max: int,
+    ping: int,
+    // 0 online, 1 busy, 2 maintenance
+    status: int,
+    region: string,
+    mode: string,
+    tags: [string],
+    features: [string],
+    shot: Shot,
+    whitelist: bool,
+    // Whitelist application under review.
+    pending: bool,
+    queue: int,
+    uptime: string,
+    // Local time the server reopens (maintenance).
+    back: string,
+    entry: string,
+    age: int,
+    favorite: bool,
+    // The player's character on this server ("" when none).
+    char-name: string,
+    char-level: int,
+    char-last: string,
+}
+
+export struct NewsItem {
+    idx: int,
+    id: string,
+    category: string,
+    title: string,
+    excerpt: string,
+    date: string,
+    read-time: string,
+    shot: Shot,
+    author: string,
+    body: [string],
+    highlights: [string],
+    read: bool,
+}
+
+export struct ChangeItem {
+    // new, fix, tune
+    kind: string,
+    text: string,
+}
+
+export struct ReleaseInfo {
+    version: string,
+    date: string,
+    size: string,
+    title: string,
+    installed: bool,
+    available: bool,
+    changes: [ChangeItem],
+}
+
+export struct PackageInfo {
+    name: string,
+    size-text: string,
+    files-text: string,
+    // Share of the client size (0..1) for the size bar.
+    share: float,
+    // ok, active, wait, patch, bad
+    state: string,
+    // Progress of this package while files are verified (0..1).
+    local: float,
+}
+
+export struct CharacterInfo {
+    name: string,
+    role: string,
+    level: int,
+    cash: string,
+    server: string,
+    last: string,
+    shot: Shot,
+}
+
+export struct DayInfo {
+    label: string,
+    hours-text: string,
+    // Share of the busiest day (0..1).
+    ratio: float,
+    top: bool,
+    empty: bool,
+}
+
+export struct PlaceInfo {
+    path: string,
+    kind: string,
+    free-text: string,
+    // Why the folder cannot be chosen ("" when it can).
+    reason: string,
+    tag: string,
+}
+
+export struct ServiceInfo {
+    name: string,
+    state: string,
+    tone: string,
+}
+
+export struct NotificationInfo {
+    icon: string,
+    tone: string,
+    title: string,
+    meta: string,
+    unread: bool,
+    // Page name, or "article:<index>".
+    target: string,
+}
+
+export struct CheckInfo {
+    name: string,
+    value: string,
+    note: string,
+    tone: string,
+    mono: bool,
+}
+
+export struct KeyValue {
+    key: string,
+    value: string,
+    mono: string,
+}
+
+export struct LogLine {
+    time: string,
+    level: string,
+    msg: string,
+}
+
+export struct TicketInfo {
+    id: string,
+    title: string,
+    when: string,
+    state: string,
+    tone: string,
+}
+
+export struct TextPair {
+    title: string,
+    text: string,
+}
+
+export struct ToastInfo {
+    id: int,
+    // info, success, warn, error
+    tone: string,
+    title: string,
+    text: string,
+    action-label: string,
+    // Page name or a play action. Empty for no action.
+    action-target: string,
+    // Warnings and errors with an action stay until closed.
+    sticky: bool,
+}
+
+// One view-model per play state (prototype src/play.ts). The dock, the
+// Downloads page and the top-bar badge all render from it. Built in Rust
+// (state.rs) as one table.
+export struct PlayView {
+    key: string,
+    tone: string,
+    label: string,
+    title: string,
+    detail: string,
+    // true while a determinate progress exists; `scan` for indeterminate.
+    has-progress: bool,
+    scan: bool,
+    progress: float,
+    // brand, paused, warn, bad
+    horizon: string,
+    meter-value: string,
+    meter-unit: string,
+    // brand, neutral, busy, live
+    primary-kind: string,
+    primary-label: string,
+    primary-icon: string,
+    primary-action: string,
+    secondary-label: string,
+    secondary-icon: string,
+    secondary-action: string,
+    transfer: bool,
+}
+
+export global Art {
+    pure public function pic(index: int) -> image {
+        if index == 1 {
+            return @image-url("assets/cars.jpg");
+        }
+        if index == 2 {
+            return @image-url("assets/heist.jpg");
+        }
+        if index == 3 {
+            return @image-url("assets/marina.jpg");
+        }
+        if index == 4 {
+            return @image-url("assets/neon.jpg");
+        }
+        if index == 5 {
+            return @image-url("assets/keys.jpg");
+        }
+        if index == 6 {
+            return @image-url("assets/swamp.jpg");
+        }
+        if index == 7 {
+            return @image-url("assets/avatar.jpg");
+        }
+        return @image-url("assets/hero.jpg");
+    }
+
+    out property <image> avatar: @image-url("assets/avatar.jpg");
+    out property <image> mark: @image-url("assets/brand/mark.svg");
+}
+
+// Lucide icons (ISC) and simple-icons brand glyphs (CC0), white masks tinted
+// with `colorize`. Generated from the prototype's lucide-react package.
+export global Icons {
+    pure public function get(name: string) -> image {
+        if name == "app-window" { return @image-url("assets/icons/app-window.svg"); }
+        if name == "arrow-left" { return @image-url("assets/icons/arrow-left.svg"); }
+        if name == "arrow-left-right" { return @image-url("assets/icons/arrow-left-right.svg"); }
+        if name == "arrow-right" { return @image-url("assets/icons/arrow-right.svg"); }
+        if name == "arrow-up" { return @image-url("assets/icons/arrow-up.svg"); }
+        if name == "arrow-up-circle" { return @image-url("assets/icons/arrow-up-circle.svg"); }
+        if name == "arrow-up-right" { return @image-url("assets/icons/arrow-up-right.svg"); }
+        if name == "ban" { return @image-url("assets/icons/ban.svg"); }
+        if name == "bell" { return @image-url("assets/icons/bell.svg"); }
+        if name == "bell-plus" { return @image-url("assets/icons/bell-plus.svg"); }
+        if name == "bell-ring" { return @image-url("assets/icons/bell-ring.svg"); }
+        if name == "book-open" { return @image-url("assets/icons/book-open.svg"); }
+        if name == "calendar-clock" { return @image-url("assets/icons/calendar-clock.svg"); }
+        if name == "check" { return @image-url("assets/icons/check.svg"); }
+        if name == "chevron-down" { return @image-url("assets/icons/chevron-down.svg"); }
+        if name == "chevron-right" { return @image-url("assets/icons/chevron-right.svg"); }
+        if name == "chevron-up" { return @image-url("assets/icons/chevron-up.svg"); }
+        if name == "circle-alert" { return @image-url("assets/icons/circle-alert.svg"); }
+        if name == "circle-check" { return @image-url("assets/icons/circle-check.svg"); }
+        if name == "circle-help" { return @image-url("assets/icons/circle-help.svg"); }
+        if name == "clipboard-check" { return @image-url("assets/icons/clipboard-check.svg"); }
+        if name == "clock" { return @image-url("assets/icons/clock.svg"); }
+        if name == "copy" { return @image-url("assets/icons/copy.svg"); }
+        if name == "download" { return @image-url("assets/icons/download.svg"); }
+        if name == "ellipsis" { return @image-url("assets/icons/ellipsis.svg"); }
+        if name == "eye" { return @image-url("assets/icons/eye.svg"); }
+        if name == "eye-off" { return @image-url("assets/icons/eye-off.svg"); }
+        if name == "file-down" { return @image-url("assets/icons/file-down.svg"); }
+        if name == "file-text" { return @image-url("assets/icons/file-text.svg"); }
+        if name == "flask" { return @image-url("assets/icons/flask.svg"); }
+        if name == "folder-open" { return @image-url("assets/icons/folder-open.svg"); }
+        if name == "folder-search" { return @image-url("assets/icons/folder-search.svg"); }
+        if name == "gamepad" { return @image-url("assets/icons/gamepad.svg"); }
+        if name == "gauge" { return @image-url("assets/icons/gauge.svg"); }
+        if name == "globe" { return @image-url("assets/icons/globe.svg"); }
+        if name == "hard-drive" { return @image-url("assets/icons/hard-drive.svg"); }
+        if name == "home" { return @image-url("assets/icons/home.svg"); }
+        if name == "hourglass" { return @image-url("assets/icons/hourglass.svg"); }
+        if name == "info" { return @image-url("assets/icons/info.svg"); }
+        if name == "key-round" { return @image-url("assets/icons/key-round.svg"); }
+        if name == "languages" { return @image-url("assets/icons/languages.svg"); }
+        if name == "life-buoy" { return @image-url("assets/icons/life-buoy.svg"); }
+        if name == "link" { return @image-url("assets/icons/link.svg"); }
+        if name == "loader" { return @image-url("assets/icons/loader.svg"); }
+        if name == "lock" { return @image-url("assets/icons/lock.svg"); }
+        if name == "log-out" { return @image-url("assets/icons/log-out.svg"); }
+        if name == "mail" { return @image-url("assets/icons/mail.svg"); }
+        if name == "monitor-cog" { return @image-url("assets/icons/monitor-cog.svg"); }
+        if name == "monitor-up" { return @image-url("assets/icons/monitor-up.svg"); }
+        if name == "newspaper" { return @image-url("assets/icons/newspaper.svg"); }
+        if name == "panel-bottom-close" { return @image-url("assets/icons/panel-bottom-close.svg"); }
+        if name == "pause" { return @image-url("assets/icons/pause.svg"); }
+        if name == "pencil" { return @image-url("assets/icons/pencil.svg"); }
+        if name == "play" { return @image-url("assets/icons/play.svg"); }
+        if name == "plus" { return @image-url("assets/icons/plus.svg"); }
+        if name == "power" { return @image-url("assets/icons/power.svg"); }
+        if name == "refresh" { return @image-url("assets/icons/refresh.svg"); }
+        if name == "rotate-ccw" { return @image-url("assets/icons/rotate-ccw.svg"); }
+        if name == "search" { return @image-url("assets/icons/search.svg"); }
+        if name == "server" { return @image-url("assets/icons/server.svg"); }
+        if name == "settings" { return @image-url("assets/icons/settings.svg"); }
+        if name == "shield-check" { return @image-url("assets/icons/shield-check.svg"); }
+        if name == "shield-off" { return @image-url("assets/icons/shield-off.svg"); }
+        if name == "square" { return @image-url("assets/icons/square.svg"); }
+        if name == "star" { return @image-url("assets/icons/star.svg"); }
+        if name == "star-fill" { return @image-url("assets/icons/star-fill.svg"); }
+        if name == "stethoscope" { return @image-url("assets/icons/stethoscope.svg"); }
+        if name == "trash" { return @image-url("assets/icons/trash.svg"); }
+        if name == "triangle-alert" { return @image-url("assets/icons/triangle-alert.svg"); }
+        if name == "user-round" { return @image-url("assets/icons/user-round.svg"); }
+        if name == "volume" { return @image-url("assets/icons/volume.svg"); }
+        if name == "wifi-off" { return @image-url("assets/icons/wifi-off.svg"); }
+        if name == "wrench" { return @image-url("assets/icons/wrench.svg"); }
+        if name == "x" { return @image-url("assets/icons/x.svg"); }
+        if name == "discord" { return @image-url("assets/icons/brand-discord.svg"); }
+        if name == "telegram" { return @image-url("assets/icons/brand-telegram.svg"); }
+        if name == "youtube" { return @image-url("assets/icons/brand-youtube.svg"); }
+        if name == "vk" { return @image-url("assets/icons/brand-vk.svg"); }
+        return @image-url("assets/icons/info.svg");
+    }
+}
+
+export global Fmt {
+    pure function pad3(n: int) -> string {
+        return n < 10 ? "00\{n}" : n < 100 ? "0\{n}" : "\{n}";
+    }
+
+    pure function pad2(n: int) -> string {
+        return n < 10 ? "0\{n}" : "\{n}";
+    }
+
+    // 1284 -> "1 284" with a narrow no-break space (format.ts fmtRu).
+    pure public function ru(n: int) -> string {
+        if n >= 1000000 {
+            return "\{Math.floor(n / 1000000)}\u{202f}\{pad3(Math.floor(Math.mod(n, 1000000) / 1000))}\u{202f}\{pad3(Math.mod(n, 1000))}";
+        }
+        if n >= 1000 {
+            return "\{Math.floor(n / 1000)}\u{202f}\{pad3(Math.mod(n, 1000))}";
+        }
+        return "\{n}";
+    }
+
+    // Russian plural: plural(4, "игрок", "игрока", "игроков").
+    pure public function plural(n: int, one: string, few: string, many: string) -> string {
+        if Math.mod(n, 100) > 10 && Math.mod(n, 100) < 20 {
+            return many;
+        }
+        if Math.mod(n, 10) > 1 && Math.mod(n, 10) < 5 {
+            return few;
+        }
+        if Math.mod(n, 10) == 1 {
+            return one;
+        }
+        return many;
+    }
+
+    pure public function players(n: int) -> string {
+        return plural(n, "игрок", "игрока", "игроков");
+    }
+
+    // Stopwatch for live counters (format.ts fmtClock).
+    pure public function clock(s: int) -> string {
+        if s >= 3600 {
+            return "\{Math.floor(s / 3600)}:\{pad2(Math.floor(Math.mod(s, 3600) / 60))}:\{pad2(Math.mod(s, 60))}";
+        }
+        return "\{pad2(Math.floor(s / 60))}:\{pad2(Math.mod(s, 60))}";
+    }
+}
+
+export global UiState {
+    // ── Navigation ──
+    // home, servers, news, downloads, profile, settings, diagnostics, about,
+    // rules, support
+    in-out property <string> page: "home";
+    // "" when closed; see components/modals.slint for the names.
+    in-out property <string> modal: "";
+    in-out property <int> modal-index: 0;
+    // Open popover: "", server, account, notifications, status, launch, demo.
+    in-out property <string> menu: "";
+    // Settings section: game, downloads, launcher, notifications.
+    in-out property <string> section: "game";
+    // false shows the signed-out screen.
+    in-out property <bool> session-active: false;
+    // welcome, saved, signin, register, twofa, discord, confirm, forgot,
+    // forgotSent
+    in-out property <string> auth-view: "welcome";
+
+    // ── Window chrome (window_chrome.rs) ──
+    // custom: own caption buttons (Windows, Linux); mac: native traffic
+    // lights over a transparent title bar; native: system frame.
+    in property <string> chrome: "custom";
+    in property <bool> maximized: false;
+    // Space left free for the macOS traffic lights.
+    in property <length> chrome-inset: 0px;
+
+    // ── Sample catalog (mock_data.rs) ──
+    in property <[ServerInfo]> servers;
+    in property <[ServerInfo]> servers-visible;
+    in property <int> selected-server: 0;
+    in-out property <int> focus-server: 0;
+    in property <string> server-filter: "all";
+    in property <string> server-query: "";
+    in property <int> players-online: 0;
+    in property <int> servers-open: 0;
+    in property <int> servers-total: 0;
+    in property <[NewsItem]> news;
+    in property <[NewsItem]> news-visible;
+    // Teasers on Home (stories 2–4).
+    in property <[NewsItem]> news-home;
+    in property <string> news-filter: "all";
+    in property <int> unread-news: 0;
+    in property <[ReleaseInfo]> releases;
+    in property <[PackageInfo]> packages;
+    in property <string> packages-summary: "";
+    in-out property <bool> packages-open: false;
+    in-out property <bool> changelog-all: false;
+    in property <[TextPair]> damaged-files;
+    in property <[CharacterInfo]> characters;
+    in property <[DayInfo]> days;
+    in property <[PlaceInfo]> places;
+    in property <[ServiceInfo]> services;
+    in property <[NotificationInfo]> notifications;
+    in-out property <bool> notes-read: false;
+    in property <[CheckInfo]> checks;
+    in property <[KeyValue]> system-info;
+    in property <[LogLine]> log-lines;
+    in property <[TicketInfo]> tickets;
+    in property <[TextPair]> rules;
+    // Diagnostics summary (built in Rust from the checks).
+    in property <string> diag-title: "Всё работает";
+    in property <string> diag-tone: "ok";
+    in property <string> diag-summary: "";
+    // «Запускать вместе с …»: Windows, macOS or «системой» (Linux).
+    in property <string> os-name: "системой";
+    in property <bool> server-locked: false;
+
+    // Sample profile.
+    in property <string> nick: "Vince_Moreno";
+    in property <string> tier: "Prime";
+    in property <int> level: 27;
+    in property <string> dream-id: "DRP-••••-4821";
+    in property <string> dream-id-full: "DRP-7305-4821";
+    in property <string> email-masked: "v•••••@example.com";
+    in property <string> since: "марта 2025";
+    in property <int> hours-total: 386;
+    in property <string> hours-two-weeks: "21,5";
+    in property <int> sessions: 142;
+    in property <string> avg-session: "2 ч 43 мин";
+    in property <string> nick-change-in: "12 дней";
+    in property <string> password-changed: "3 месяца назад";
+    in property <int> slots: 3;
+    in-out property <bool> two-fa: true;
+
+    // Sample season and event.
+    in property <string> season-label: "Сезон 2";
+    in property <string> season-until: "до 15 декабря";
+    in property <string> season-title-1: "Неоновый";
+    in property <string> season-title-2: "прилив";
+    in property <string> season-lead: "Уличные гонки со ставками, шесть новых трасс и городской рейтинг. Город снова не спит.";
+    in property <string> event-name: "Ocean Drive Sprint";
+    in property <string> event-when: "Сегодня в 21:00";
+    in property <string> synced-at: "21:04";
+    in-out property <int> event-left: 8077;
+    in-out property <bool> reminder: false;
+
+    // ── Play state (state.rs PlayView table via app_bridge.rs) ──
+    in property <PlayView> play;
+    // Prototype phase id: notInstalled, detecting, notFound, verifying,
+    // update, downloading, installing, moving, ready, launching, running,
+    // repair, error.
+    in property <string> phase: "notInstalled";
+    // install, update, repair
+    in property <string> task: "update";
+    in property <bool> busy: false;
+    in property <float> progress: 0;
+    in property <string> installed-version: "";
+    in property <string> latest-version: "1.4.3";
+    in property <string> last-verified: "сегодня в 09:41";
+    in property <string> update-size: "642 МБ";
+    in property <string> client-size: "40,5 ГБ";
+    in property <string> total-files: "48 211";
+    in property <string> launcher-version: "0.9.0";
+    in property <string> launcher-build: "2291";
+    in property <string> launcher-next: "0.9.1";
+    in property <string> launcher-next-notes: "Быстрее докачивает после обрыва связи";
+    in property <string> looked-in: "";
+    in property <string> moving-to: "";
+    // Transfer metrics for the Downloads task card.
+    in property <string> speed-text: "—";
+    in property <string> done-text: "0 МБ";
+    in property <string> size-text: "642 МБ";
+    in property <string> eta-text: "—";
+    in property <string> files-done: "0";
+    in property <string> speed-line: "";
+    in property <string> speed-fill: "";
+    in property <bool> speed-live: false;
+    in-out property <int> session-seconds: 0;
+    in property <bool> checking: false;
+    in property <string> error-code: "DR-1042";
+    in property <string> error-time: "21:04";
+
+    // ── Demo overlays (dev demo menu only; see main.rs) ──
+    in property <bool> dev-mode: false;
+    in-out property <bool> offline: false;
+    in-out property <bool> launcher-update: false;
+    in property <bool> checking-launcher: false;
+    in property <bool> downloading-launcher: false;
+    in property <string> launcher-download-progress: "";
+    // The release package is downloaded and verified; it can be installed.
+    in property <bool> launcher-package-ready: false;
+    // The launcher hands the control over to the updater.
+    in property <bool> installing-launcher: false;
+    in-out property <bool> loading: false;
+    in property <string> demo-label: "";
+
+    // ── Settings (initial values come from the stored settings) ──
+    in-out property <string> install-path: "";
+    in-out property <bool> auto-update: true;
+    in-out property <bool> background-download: true;
+    in-out property <bool> start-with-os: false;
+    in-out property <bool> minimize-to-tray: true;
+    in-out property <bool> hide-on-launch: true;
+    in-out property <string> language: "ru";
+    in-out property <string> speed-limit: "0";
+    in-out property <string> channel: "stable";
+    in-out property <string> start-page: "home";
+    in-out property <bool> notify-news: true;
+    in-out property <bool> notify-updates: true;
+    in-out property <bool> notify-events: true;
+    in-out property <bool> notify-sound: true;
+    in property <int> cache-mb: 1384;
+    // Real free space of the launcher data disk (local_state.rs).
+    in property <bool> disk-known: false;
+    in property <float> disk-total-gb: 0;
+    in property <float> disk-free-gb: 0;
+
+    // ── Account (auth_client.rs) ──
+    in-out property <string> account-status: "";
+    in property <string> account-label: "";
+    in-out property <bool> account-busy: false;
+    in-out property <bool> account-signed-in: false;
+    in-out property <string> account-email: "";
+    in-out property <string> account-password: "";
+    in-out property <string> account-error: "";
+
+    // ── Toasts (queue owned by toasts.rs) ──
+    in property <[ToastInfo]> toasts;
+
+    // ── Intent callbacks (handled in Rust, never blocking) ──
+    callback play-action(string);
+    callback demo-state(string);
+    callback select-server(int, bool);
+    callback toggle-favorite(int);
+    callback set-server-filter(string);
+    callback set-server-query(string);
+    callback set-news-filter(string);
+    callback mark-read(int);
+    callback read-all-notes();
+    callback clear-cache();
+    callback choose-folder(string, bool);
+    callback check-launcher();
+    callback download-launcher();
+    callback restart-launcher();
+    callback postpone-launcher();
+    callback setting-changed(string);
+    callback notify(string, string, string, string, string);
+    callback dismiss-toast(int);
+    callback hold-toast(int, bool);
+    callback submit-auth(string, string, bool);
+    callback sign-out();
+    callback window-minimize();
+    callback window-toggle-maximize();
+    callback window-close();
+    callback quit-app();
+
+    public function go(target: string) {
+        menu = "";
+        modal = "";
+        page = target;
+    }
+
+    public function open-modal(name: string, index: int) {
+        menu = "";
+        modal-index = index;
+        modal = name;
+    }
+
+    public function close-modal() {
+        modal = "";
+    }
+
+    public function toggle-menu(name: string) {
+        menu = menu == name ? "" : name;
+    }
+
+    public function note(tone: string, title: string, text: string) {
+        notify(tone, title, text, "", "");
+    }
+
+    public function open-article(index: int) {
+        open-modal("article", index);
+        mark-read(index);
+    }
+
+    pure public function selected() -> ServerInfo {
+        return servers[selected-server];
+    }
+}

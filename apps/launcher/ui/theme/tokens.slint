@@ -1,27 +1,141 @@
+// Design tokens «Afterglow», ported 1:1 from the approved prototype
+// (design/gta-6-rp-launcher-design: src/index.css @theme, src/tokens.ts, DESIGN.md).
+// Every screen reads colours, type sizes, radii and motion from here.
+
+// Bundled fonts (SIL Open Font License 1.1, see assets/fonts/OFL-*.txt). Slint
+// registers imported font files globally and embeds them in the binary, so the
+// UI looks the same on Windows, Linux and macOS without system fonts.
+import "../assets/fonts/Onest-Variable.ttf";
+import "../assets/fonts/Unbounded-Variable.ttf";
+import "../assets/fonts/JetBrainsMono-Variable.ttf";
+
 export global Theme {
-    out property <color> canvas: #111315;
-    out property <color> sidebar: #191c1f;
-    out property <color> surface: #1d2023;
-    out property <color> surface-hover: #252a2e;
-    out property <color> border: #303337;
-    out property <color> accent: #f2b84b;
-    out property <color> accent-strong: #b8792f;
-    out property <color> text-primary: #f5f3ee;
-    out property <color> text-secondary: #a9afb5;
-    out property <color> text-subtle: #777e85;
-    out property <color> error-surface: #2a1f1d;
-    out property <color> error-border: #704033;
+    // Night: surfaces, deepest first. Letterbox bars use 950, pages 900.
+    out property <color> night-950: #07080c;
+    out property <color> night-900: #0c0e14;
+    out property <color> night-850: #11141c;
+    out property <color> night-800: #161a24;
+    out property <color> night-700: #1d2230;
+    out property <color> night-600: #282e3f;
+    out property <color> line: #ffffff12; // white 7%
+    out property <color> line-strong: #ffffff21; // white 13%
 
-    out property <length> radius-card: 8px;
-    out property <length> radius-control: 6px;
-    out property <length> gap-small: 6px;
-    out property <length> gap-card: 12px;
-    out property <length> gap-section: 18px;
+    // Text: warm white on cool night.
+    out property <color> fg: #f5f1ea;
+    out property <color> fg-2: #cfcac2;
+    out property <color> mute: #9a97a1;
+    out property <color> dim: #85838f;
+    out property <color> disabled: #6a6874;
 
-    out property <length> type-display: 36px;
-    out property <length> type-heading: 24px;
-    out property <length> type-title: 16px;
-    out property <length> type-body: 12px;
-    out property <length> type-caption: 10px;
-    out property <length> type-micro: 9px;
+    // Afterglow: the only brand colour.
+    out property <color> amber: #ffb35c;
+    out property <color> coral: #ff7a59;
+    out property <color> rose: #ff4f7b;
+    out property <color> on-glow: #1c0c09;
+
+    // Functional colours. Never decorative.
+    out property <color> ok: #4fdcae;
+    out property <color> warn: #f6b444;
+    out property <color> bad: #ff5468;
+    out property <color> info: #8fb4ff;
+    out property <color> discord-ink: #8f99ff;
+
+    // Brand fills (plain linear gradients).
+    out property <brush> afterglow: @linear-gradient(100deg, #ffb35c 0%, #ff7a59 50%, #ff4f7b 100%);
+    out property <brush> afterglow-hi: @linear-gradient(100deg, #ffc278 0%, #ff8c6f 50%, #ff6690 100%);
+    out property <brush> afterglow-v: @linear-gradient(180deg, #ffb35c 0%, #ff7a59 55%, #ff4f7b 100%);
+
+    // Photo grades (DESIGN.md «Imagery»).
+    out property <brush> grade-left: @linear-gradient(90deg, #0c0e14f5 0%, #0c0e14d1 24%, #0c0e1452 50%, #0c0e1400 68%);
+    out property <brush> grade-left-wide: @linear-gradient(90deg, #07080cf2 0%, #07080cdb 30%, #07080c66 58%, #07080c00 80%);
+    out property <brush> grade-bottom: @linear-gradient(0deg, #07080c 0%, #07080cd9 24%, #07080c00 58%);
+    out property <brush> grade-card: @linear-gradient(0deg, #07080cf5 0%, #07080cb8 34%, #07080c1f 70%, #07080c00 100%);
+    out property <brush> grade-band: @linear-gradient(0deg, #0c0e14 0%, #0c0e1499 40%, #0c0e1426 100%);
+    out property <brush> grade-top: @linear-gradient(180deg, #07080cb3 0%, #07080c00 100%);
+
+    // Fonts
+    out property <string> font-display: "Unbounded";
+    out property <string> font-sans: "Onest";
+    out property <string> font-mono: "JetBrains Mono";
+
+    // Type scale: 12 steps, nothing else.
+    out property <length> text-num: 56px;
+    out property <length> text-display: 40px;
+    out property <length> text-h1: 34px;
+    out property <length> text-title: 28px;
+    out property <length> text-h2: 22px;
+    out property <length> text-h3: 17px;
+    out property <length> text-lead: 16px;
+    out property <length> text-ui: 15px;
+    out property <length> text-body: 14px;
+    out property <length> text-small: 13px;
+    out property <length> text-cap: 12px;
+
+    // Radii by role (DESIGN.md «Shape language»).
+    out property <length> r-chip: 6px;
+    out property <length> r-inner: 8px;
+    out property <length> r-thumb: 10px;
+    out property <length> r-ctl: 12px;
+    out property <length> r-ctl-lg: 14px;
+    out property <length> r-card: 16px;
+    out property <length> r-media: 20px;
+    out property <length> r-modal: 22px;
+
+    // Layout constants.
+    out property <length> bar-h: 56px;
+    out property <length> dock-h: 88px;
+    out property <length> banner-h: 44px;
+    // Breakpoint for the compact layout (`max-[1180px]` in the prototype).
+    out property <length> compact-below: 1181px;
+
+    // Motion (easing cubic-bezier(.22,1,.36,1)).
+    out property <duration> hover: 150ms;
+    out property <duration> enter: 280ms;
+    out property <duration> pop: 320ms;
+    out property <duration> toast: 360ms;
+
+    // `--gutter: clamp(24px, 2.8vw, 56px)`.
+    pure public function gutter(win-w: length) -> length {
+        return max(24px, min(56px, win-w * 0.028));
+    }
+
+    // `--text-hero: clamp(48px, 4.6vw, 92px)`.
+    pure public function hero-size(win-w: length) -> length {
+        return max(48px, min(92px, win-w * 0.046));
+    }
+
+    // Solid colour for a tone; brand resolves to coral (tokens.ts TONE_HEX).
+    pure public function tone(name: string) -> color {
+        if name == "brand" {
+            return coral;
+        }
+        if name == "ok" {
+            return ok;
+        }
+        if name == "warn" {
+            return warn;
+        }
+        if name == "bad" {
+            return bad;
+        }
+        if name == "info" {
+            return info;
+        }
+        return mute;
+    }
+
+    // Tinted background for chips and tiles: tone at `a` alpha.
+    pure public function tint(name: string, a: float) -> color {
+        return tone(name).with-alpha(a);
+    }
+
+    // Server mood veil: linear 160°, mood 42% → 14% → clear at 64%.
+    pure public function mood-veil(mood: color) -> brush {
+        return @linear-gradient(160deg, mood.with-alpha(0.42) 0%, mood.with-alpha(0.14) 38%, mood.with-alpha(0) 64%);
+    }
+
+    // Ping tone (viz.tsx pingTone).
+    pure public function ping-tone(ping: int) -> string {
+        return ping == 0 ? "neutral" : ping < 35 ? "ok" : ping < 60 ? "warn" : "bad";
+    }
 }

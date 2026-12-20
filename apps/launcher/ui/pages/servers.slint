@@ -1,0 +1,790 @@
+// Servers (prototype pages/Servers.tsx + components/ServerDetail.tsx): one
+// list with filters and search, the focused server in a detail panel. The
+// detail only selects; the dock's «Играть» stays the single primary.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Fmt, ServerInfo } from "../state.slint";
+import { Ico, Dot, Chip, Photo, Thumb, Btn, IconBtn, TextLink, Notice, Skeleton, SignalBars, Capacity, Segmented, PageHeader, Card, HLine, PageScroll, Para } from "../components/atoms.slint";
+import { ServerText } from "../components/dock.slint";
+
+component ServerRow inherits Rectangle {
+    in property <ServerInfo> s;
+    in property <bool> focused;
+    in property <bool> wide;
+    in property <bool> compact;
+    in property <length> row-h;
+    callback picked();
+    callback choose();
+    property <bool> selected: root.s.idx == UiState.selected-server;
+    property <bool> down: root.s.status == 2;
+    min-height: root.row-h;
+    background: root.focused ? Theme.night-800 : touch.has-hover ? #ffffff06 : transparent;
+    accessible-role: list-item;
+    accessible-label: root.s.name;
+    accessible-action-default => {
+        root.choose();
+    }
+    touch := TouchArea {
+        clicked => {
+            root.picked();
+        }
+        double-clicked => {
+            root.choose();
+        }
+    }
+    if root.selected: Rectangle {
+        x: 0;
+        y: 12px;
+        width: 2px;
+        height: parent.height - 24px;
+        border-radius: 1px;
+        background: Theme.afterglow-v;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+        Thumb {
+            y: (parent.height - self.height) / 2;
+            width: 56px;
+            height: 56px;
+            shot: root.s.shot;
+            dim: root.down;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.s.name;
+                    color: root.down ? Theme.mute : Theme.fg;
+                    font-size: Theme.text-ui;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if root.selected: Chip {
+                    text: "Выбран";
+                    tone: "brand";
+                }
+                if root.s.whitelist && !root.s.pending: Chip {
+                    text: "По заявке";
+                    tone: "info";
+                    icon: "lock";
+                }
+                if root.s.pending: Chip {
+                    text: "Заявка на рассмотрении";
+                    tone: "info";
+                    icon: "hourglass";
+                }
+                if root.s.queue > 0: Chip {
+                    text: "Очередь \{root.s.queue}";
+                    tone: "warn";
+                }
+                if root.down: Chip {
+                    text: "Техработы до \{root.s.back}";
+                    icon: "wrench";
+                }
+            }
+            Text {
+                text: "\{root.s.mode} · \{root.s.district}";
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+            if root.s.char-name != "": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: "user-round";
+                    size: 13px;
+                    tint: Theme.coral;
+                }
+                Text {
+                    text: "Ваш персонаж: \{root.s.char-name} · ур. \{root.s.char-level}";
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+        }
+        if root.wide: Text {
+            width: 120px;
+            text: root.s.region;
+            color: Theme.mute;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            width: root.compact ? 104px : 136px;
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: start;
+                Text {
+                    text: root.down ? "—" : Fmt.ru(root.s.online);
+                    color: root.down ? Theme.mute : Theme.fg;
+                    font-size: Theme.text-body;
+                    font-weight: 600;
+                }
+                Text {
+                    text: " / \{Fmt.ru(root.s.max)}";
+                    color: Theme.mute;
+                    font-size: Theme.text-body;
+                }
+            }
+            Capacity {
+                value: root.s.online / max(1, root.s.max);
+                off: root.down;
+            }
+        }
+        HorizontalLayout {
+            width: 76px;
+            spacing: 8px;
+            alignment: start;
+            SignalBars {
+                y: (parent.height - self.height) / 2;
+                ping: root.s.ping;
+            }
+            Text {
+                text: root.s.ping > 0 ? "\{root.s.ping} мс" : "—";
+                color: root.s.ping > 0 ? Theme.tone(Theme.ping-tone(root.s.ping)) : Theme.fg;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+            }
+        }
+        IconBtn {
+            y: (parent.height - self.height) / 2;
+            size: 36px;
+            variant: "ghost";
+            icon: root.s.favorite ? "star-fill" : "star";
+            glyph: 17px;
+            label: root.s.favorite ? "Убрать из избранного" : "В избранное";
+            tint: root.s.favorite ? Theme.amber : Theme.dim;
+            opacity: root.s.favorite || touch.has-hover ? 1 : 0.6;
+            clicked => {
+                UiState.toggle-favorite(root.s.idx);
+            }
+        }
+    }
+    HLine {
+        y: parent.height - 1px;
+    }
+}
+
+component RowSkeleton inherits Rectangle {
+    min-height: 84px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Skeleton {
+            y: (parent.height - self.height) / 2;
+            width: 56px;
+            height: 56px;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 8px;
+            Skeleton {
+                width: 160px;
+                height: 16px;
+            }
+            Skeleton {
+                width: 224px;
+                height: 12px;
+            }
+        }
+        Skeleton {
+            y: (parent.height - self.height) / 2;
+            width: 112px;
+            height: 16px;
+        }
+        Skeleton {
+            y: (parent.height - self.height) / 2;
+            width: 64px;
+            height: 16px;
+        }
+    }
+    HLine {
+        y: parent.height - 1px;
+    }
+}
+
+component Stat inherits Rectangle {
+    in property <string> key;
+    in property <string> value;
+    in property <string> sub;
+    in property <color> ink: Theme.fg;
+    in property <bool> narrow;
+    VerticalLayout {
+        padding-left: root.narrow ? 12px : 16px;
+        padding-right: root.narrow ? 12px : 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        Text {
+            text: root.key;
+            color: Theme.mute;
+            font-size: Theme.text-cap;
+            overflow: elide;
+        }
+        Text {
+            text: root.value;
+            color: root.ink;
+            font-family: Theme.font-display;
+            font-size: root.narrow ? Theme.text-h3 : Theme.text-h2;
+            font-weight: 500;
+            overflow: elide;
+        }
+        Text {
+            text: root.sub;
+            color: Theme.mute;
+            font-size: Theme.text-cap;
+        }
+    }
+}
+
+export component ServerDetail inherits Card {
+    in property <ServerInfo> s;
+    in property <length> win-w;
+    in property <length> win-h;
+    callback choose();
+    property <bool> down: root.s.status == 2;
+    property <bool> selected: root.s.idx == UiState.selected-server;
+    property <bool> narrow: root.win-w < 1361px;
+    property <length> photo-h: root.win-h <= 780px ? 128px : max(152px, min(300px, root.win-h * 0.55 - 315px));
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: root.photo-h;
+            Photo {
+                shot: root.s.shot;
+                img-opacity: root.down ? 0.45 : 1;
+            }
+            Rectangle {
+                background: Theme.grade-card;
+            }
+            HorizontalLayout {
+                x: 20px;
+                y: 16px;
+                width: parent.width - 20px - 56px;
+                height: 24px;
+                spacing: 6px;
+                alignment: start;
+                if root.selected: Chip {
+                    text: "Выбран";
+                    tone: "brand";
+                    on-image: true;
+                    icon: "check";
+                }
+                Chip {
+                    text: root.s.status == 2 ? "Техработы" : root.s.status == 1 ? "Много игроков" : "Онлайн";
+                    on-image: true;
+                    dot: true;
+                    dot-tone: ServerText.tone(root.s);
+                }
+                for tag in root.s.tags: Chip {
+                    text: tag;
+                    on-image: true;
+                }
+            }
+            IconBtn {
+                x: parent.width - 16px - self.width;
+                y: 14px;
+                size: 32px;
+                glyph: 16px;
+                variant: "glass";
+                icon: root.s.favorite ? "star-fill" : "star";
+                tint: root.s.favorite ? Theme.amber : Theme.fg;
+                label: root.s.favorite ? "Убрать из избранного" : "В избранное";
+                clicked => {
+                    UiState.toggle-favorite(root.s.idx);
+                }
+            }
+            VerticalLayout {
+                x: 24px;
+                y: parent.height - 16px - self.preferred-height;
+                height: self.preferred-height;
+                width: parent.width - 44px;
+                spacing: 6px;
+                Text {
+                    text: root.s.name;
+                    color: Theme.fg;
+                    font-family: Theme.font-display;
+                    font-size: Theme.text-title;
+                    font-weight: 600;
+                    letter-spacing: -0.02 * Theme.text-title;
+                }
+                Text {
+                    text: "\{root.s.mode} · \{root.s.district} · \{root.s.region}";
+                    color: Theme.fg-2;
+                    font-size: Theme.text-small;
+                }
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 20px;
+            padding-bottom: 20px;
+            spacing: 0;
+            Rectangle {
+                border-radius: Theme.r-ctl;
+                border-width: 1px;
+                border-color: Theme.line;
+                HorizontalLayout {
+                    Stat {
+                        width: parent.width / 3;
+                        narrow: root.narrow;
+                        key: "Игроки";
+                        value: root.down ? "—" : Fmt.ru(root.s.online);
+                        sub: "из \{Fmt.ru(root.s.max)}";
+                    }
+                    Rectangle {
+                        width: 1px;
+                        background: Theme.line;
+                    }
+                    Stat {
+                        width: parent.width / 3;
+                        narrow: root.narrow;
+                        key: "Пинг";
+                        value: root.s.ping > 0 ? "\{root.s.ping}" : "—";
+                        sub: "мс";
+                        ink: root.s.ping > 0 ? Theme.tone(Theme.ping-tone(root.s.ping)) : Theme.fg;
+                    }
+                    Rectangle {
+                        width: 1px;
+                        background: Theme.line;
+                    }
+                    Stat {
+                        narrow: root.narrow;
+                        key: "Аптайм, %";
+                        value: root.s.uptime;
+                        sub: "за 30 дней";
+                    }
+                }
+            }
+            if root.s.char-name != "": VerticalLayout {
+                padding-top: 16px;
+                Rectangle {
+                    border-radius: Theme.r-ctl;
+                    background: Theme.night-800;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 12px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 32px;
+                            height: 32px;
+                            border-radius: Theme.r-thumb;
+                            background: Theme.coral.with-alpha(0.15);
+                            Ico {
+                                name: "user-round";
+                                size: 16px;
+                                tint: Theme.coral;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text {
+                                text: "Ваш персонаж здесь";
+                                color: Theme.mute;
+                                font-size: Theme.text-cap;
+                            }
+                            Text {
+                                text: "\{root.s.char-name} · ур. \{root.s.char-level}";
+                                color: Theme.fg;
+                                font-size: Theme.text-body;
+                                font-weight: 500;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: "был \{root.s.char-last}";
+                            color: Theme.mute;
+                            font-size: Theme.text-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-top: 16px;
+                Para {
+                    text: root.s.long-text;
+                    line-height: 1.625;
+                    max-lines: 3;
+                }
+            }
+            VerticalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                for row in [0, 2]: HorizontalLayout {
+                    spacing: 16px;
+                    for col in [0, 1]: HorizontalLayout {
+                        width: (parent.width - 16px) / 2;
+                        spacing: 8px;
+                        visible: row + col < root.s.features.length;
+                        if row + col < root.s.features.length: VerticalLayout {
+                            padding-top: 3px;
+                            alignment: start;
+                            Ico {
+                                name: "check";
+                                size: 14px;
+                                tint: Theme.coral;
+                            }
+                        }
+                        Text {
+                            text: row + col < root.s.features.length ? root.s.features[row + col] : "";
+                            color: Theme.fg-2;
+                            font-size: Theme.text-small;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+            if root.s.entry != "" || root.s.age > 0: VerticalLayout {
+                padding-top: 16px;
+                spacing: 6px;
+                if root.s.entry != "": Notice {
+                    icon: "info";
+                    tone: "info";
+                    text: root.s.entry;
+                }
+                if root.s.age > 0: Notice {
+                    icon: "info";
+                    tone: "neutral";
+                    ink: Theme.mute;
+                    text: "\{root.s.age}+: возраст подтверждается при первом входе на сервер";
+                }
+            }
+            HorizontalLayout {
+                padding-top: 12px;
+                padding-left: -8px;
+                alignment: start;
+                TextLink {
+                    text: "Правила сервера";
+                    icon: "arrow-up-right";
+                    clicked => {
+                        UiState.note("info", "Открываем правила \{root.s.name}", "В браузере, на сайте DreamRP.");
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+            if root.down: VerticalLayout {
+                padding-top: 20px;
+                Notice {
+                    icon: "wrench";
+                    tone: "warn";
+                    icon-size: 15px;
+                    text: "Техработы до \{root.s.back} по вашему времени. Персонажи и имущество в безопасности.";
+                }
+            }
+            if !root.down && root.s.pending: VerticalLayout {
+                padding-top: 20px;
+                Notice {
+                    icon: "hourglass";
+                    tone: "info";
+                    icon-size: 15px;
+                    text: "Заявка на рассмотрении. Ответ придёт в уведомления.";
+                }
+            }
+            if !root.down && !root.s.pending && !root.selected && UiState.server-locked: VerticalLayout {
+                padding-top: 20px;
+                spacing: 8px;
+                Btn {
+                    size: "lg";
+                    text: "Выбрать сервер";
+                    icon: "lock";
+                    enabled: false;
+                    stretch: true;
+                }
+                Text {
+                    text: "Сменить сервер можно после выхода из игры.";
+                    color: Theme.mute;
+                    font-size: Theme.text-small;
+                }
+            }
+            if !root.down && !root.s.pending && !root.selected && !UiState.server-locked: VerticalLayout {
+                padding-top: 20px;
+                Btn {
+                    size: "lg";
+                    text: root.s.whitelist ? "Открыть заявку в Discord" : "Выбрать сервер";
+                    icon: root.s.whitelist ? "discord" : "";
+                    icon-right: root.s.whitelist ? "arrow-up-right" : "";
+                    icon-right-tint: Theme.mute;
+                    stretch: true;
+                    clicked => {
+                        root.choose();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DetailSkeleton inherits Card {
+    in property <length> photo-h;
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: root.photo-h;
+            background: Theme.night-800;
+            Skeleton {
+                x: 24px;
+                y: parent.height - 16px - self.height;
+                width: 160px;
+                height: 28px;
+            }
+        }
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 20px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                Skeleton {
+                    height: 74px;
+                }
+                Skeleton {
+                    height: 74px;
+                }
+                Skeleton {
+                    height: 74px;
+                }
+            }
+            Skeleton {
+                height: 16px;
+            }
+            Skeleton {
+                width: parent.width * 0.83;
+                height: 16px;
+            }
+            Skeleton {
+                width: parent.width * 0.66;
+                height: 16px;
+            }
+            Rectangle {
+                height: 8px;
+            }
+            Skeleton {
+                height: 48px;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}
+
+export component ServersPage inherits Rectangle {
+    in property <length> win-w;
+    in property <length> win-h;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <ServerInfo> focused-server: UiState.servers[UiState.focus-server];
+    property <length> row-h: max(84px, min(104px, root.win-h * 0.12 - 24px));
+
+    function choose(s: ServerInfo) {
+        UiState.focus-server = s.idx;
+        if s.whitelist {
+            UiState.open-modal("whitelist", s.idx);
+        } else if s.status != 2 {
+            UiState.select-server(s.idx, false);
+        }
+    }
+
+    PageScroll {
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: root.width;
+            padding-left: root.gutter;
+            padding-right: root.gutter;
+            padding-top: 32px;
+            padding-bottom: 32px;
+            spacing: 24px;
+            PageHeader {
+                title: "Серверы";
+                sub-dot: UiState.offline ? "neutral" : "ok";
+                sub-dot-ring: !UiState.offline;
+                sub-strong: Fmt.ru(UiState.players-online);
+                sub: " \{Fmt.players(UiState.players-online)} в городе · \{UiState.servers-open} из \{UiState.servers-total} серверов открыты";
+                Segmented {
+                    labels: ["Все", "Избранные", "Мои персонажи", "Открытые"];
+                    values: ["all", "fav", "chars", "open"];
+                    value: UiState.server-filter;
+                    changed(v) => {
+                        UiState.set-server-filter(v);
+                    }
+                }
+                Rectangle {
+                    width: root.compact ? 180px : 220px;
+                    height: 40px;
+                    border-radius: Theme.r-ctl;
+                    border-width: 1px;
+                    border-color: search.has-focus ? #ff7a5999 : Theme.line;
+                    background: Theme.night-850;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        Ico {
+                            y: (parent.height - self.height) / 2;
+                            name: "search";
+                            size: 16px;
+                            tint: Theme.dim;
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            if search.text == "": Text {
+                                x: 0;
+                                text: "Найти сервер";
+                                color: Theme.dim;
+                                font-size: Theme.text-body;
+                                vertical-alignment: center;
+                            }
+                            search := TextInput {
+                                text: UiState.server-query;
+                                color: Theme.fg;
+                                font-size: Theme.text-body;
+                                vertical-alignment: center;
+                                single-line: true;
+                                accessible-label: "Найти сервер";
+                                edited => {
+                                    UiState.set-server-query(self.text);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 24px;
+                Card {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    VerticalLayout {
+                        for i in UiState.loading ? 6 : 0: RowSkeleton { }
+                        if !UiState.loading && UiState.servers-visible.length == 0: VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            padding-top: 64px;
+                            padding-bottom: 64px;
+                            padding-left: 24px;
+                            padding-right: 24px;
+                            spacing: 0;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 48px;
+                                    height: 48px;
+                                    border-radius: Theme.r-ctl-lg;
+                                    background: Theme.night-700;
+                                    Ico {
+                                        name: "search";
+                                        size: 20px;
+                                        tint: Theme.mute;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "Таких серверов нет";
+                                color: Theme.fg;
+                                font-size: Theme.text-h3;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                height: 38px;
+                                vertical-alignment: bottom;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                padding-top: 6px;
+                                Para {
+                                    width: min(340px, self.preferred-width);
+                                    text: UiState.server-filter == "chars" ? "У вас пока нет персонажей. Их создают при первом входе на сервер." : "Попробуйте другое название или покажите все серверы.";
+                                    color: Theme.mute;
+                                    align: center;
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                padding-top: 20px;
+                                Btn {
+                                    text: "Показать все";
+                                    clicked => {
+                                        UiState.set-server-query("");
+                                        UiState.set-server-filter("all");
+                                    }
+                                }
+                            }
+                        }
+                        if !UiState.loading: VerticalLayout {
+                            for s in UiState.servers-visible: ServerRow {
+                                s: s;
+                                focused: s.idx == root.focused-server.idx;
+                                wide: root.win-w >= 1600px;
+                                compact: root.compact;
+                                row-h: root.row-h;
+                                picked => {
+                                    UiState.focus-server = s.idx;
+                                }
+                                choose => {
+                                    root.choose(s);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            height: 48px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text {
+                                text: UiState.loading ? "Загружаем список…" : "\{UiState.servers-visible.length} из \{UiState.servers-total} серверов · двойной щелчок выбирает сервер";
+                                color: Theme.mute;
+                                font-size: Theme.text-small;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: UiState.offline ? "по данным на \{UiState.synced-at}" : "обновлено 12 с назад";
+                                color: Theme.mute;
+                                font-size: Theme.text-small;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                if UiState.loading: DetailSkeleton {
+                    width: root.compact ? 340px : max(380px, min(520px, root.win-w * 0.28));
+                    photo-h: root.win-h <= 780px ? 128px : max(152px, min(300px, root.win-h * 0.55 - 315px));
+                }
+                if !UiState.loading: ServerDetail {
+                    width: root.compact ? 340px : max(380px, min(520px, root.win-w * 0.28));
+                    s: root.focused-server;
+                    win-w: root.win-w;
+                    win-h: root.win-h;
+                    choose => {
+                        root.choose(root.focused-server);
+                    }
+                }
+            }
+        }
+    }
+}

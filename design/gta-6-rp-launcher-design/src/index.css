@@ -1,0 +1,297 @@
+@import "tailwindcss";
+
+/* ───────────── Fonts (latin + cyrillic only, bundled, all OFL) ───────────── */
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("../node_modules/@fontsource-variable/unbounded/files/unbounded-cyrillic-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("../node_modules/@fontsource-variable/unbounded/files/unbounded-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ───────────── Design tokens: "Afterglow" (see DESIGN.md) ───────────── */
+@theme {
+  /* Night: surfaces, deepest first. Letterbox bars use 950, pages 900. */
+  --color-night-950: #07080c;
+  --color-night-900: #0c0e14;
+  --color-night-850: #11141c;
+  --color-night-800: #161a24;
+  --color-night-700: #1d2230;
+  --color-night-600: #282e3f;
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.13);
+
+  /* Text: warm white on cool night. Every readable tier passes WCAG AA on night-800. */
+  --color-fg: #f5f1ea;
+  --color-fg-2: #cfcac2;
+  --color-mute: #9a97a1;
+  --color-dim: #85838f;
+  /* Disabled labels and skeleton text only. Never for readable content. */
+  --color-disabled: #6a6874;
+
+  /* Afterglow: the only brand colour. Gradient amber → coral → rose. */
+  --color-amber: #ffb35c;
+  --color-coral: #ff7a59;
+  --color-rose: #ff4f7b;
+  --color-on-glow: #1c0c09;
+
+  /* Functional. Never used decoratively. */
+  --color-ok: #4fdcae;
+  --color-warn: #f6b444;
+  --color-bad: #ff5468;
+  --color-info: #8fb4ff;
+
+  --font-display: "Unbounded", "Onest", system-ui, sans-serif;
+  --font-sans: "Onest", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Type scale: 12 steps, nothing else is allowed. Unbounded only for hero / h1 /
+     display / title / num and the primary-button label. */
+  --text-hero: clamp(48px, 4.6vw, 92px);
+  --text-hero--line-height: 1;
+  --text-hero--letter-spacing: -0.035em;
+  --text-num: 56px;
+  --text-num--line-height: 1;
+  --text-num--letter-spacing: -0.04em;
+  --text-display: 40px;
+  --text-display--line-height: 1.06;
+  --text-display--letter-spacing: -0.03em;
+  --text-h1: 34px;
+  --text-h1--line-height: 1.1;
+  --text-h1--letter-spacing: -0.025em;
+  --text-title: 28px;
+  --text-title--line-height: 1.12;
+  --text-title--letter-spacing: -0.02em;
+  --text-h2: 22px;
+  --text-h2--line-height: 1.2;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h3: 17px;
+  --text-h3--line-height: 1.3;
+  --text-lead: 16px;
+  --text-lead--line-height: 1.55;
+  --text-ui: 15px;
+  --text-ui--line-height: 1.35;
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-small: 13px;
+  --text-small--line-height: 1.45;
+  --text-cap: 12px;
+  --text-cap--line-height: 1.35;
+
+  /* Radii: semantic names so the Slint port maps 1:1. */
+  --radius-chip: 6px;
+  --radius-inner: 8px;
+  --radius-thumb: 10px;
+  --radius-ctl: 12px;
+  --radius-ctl-lg: 14px;
+  --radius-card: 16px;
+  --radius-media: 20px;
+  --radius-modal: 22px;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-enter: enter 0.28s var(--ease-out-quint) both;
+  --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-pop: pop 0.32s var(--ease-out-quint) both;
+  --animate-toast: toast-in 0.36s var(--ease-out-quint) both;
+  --animate-scan: scan 1.3s ease-in-out infinite;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  /* Functional only: indeterminate progress (Detecting, scans). */
+  @keyframes scan {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(340%); }
+  }
+  /* Functional only: loading skeletons. */
+  @keyframes breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+}
+
+/* ───────────── Base ───────────── */
+@layer base {
+  html, body, #root {
+    height: 100%;
+    overflow: clip;
+  }
+  body {
+    margin: 0;
+    background: var(--color-night-950);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+    user-select: none;
+    cursor: default;
+  }
+  button {
+    cursor: default;
+    font: inherit;
+    color: inherit;
+  }
+  input, textarea {
+    font: inherit;
+  }
+  ::selection {
+    background: rgb(255 122 89 / 0.35);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+}
+
+/* Layout constants. One gutter for top bar, pages and the play dock so edges line up.
+   --sbw is the measured native scrollbar width (set in main.tsx); page scrollers reserve
+   it permanently and subtract it from their right padding so content still ends on the
+   gutter whether or not the page overflows. */
+:root {
+  --gutter: clamp(24px, 2.8vw, 56px);
+  --bar-h: 56px;
+  --dock-h: 88px;
+  --sbw: 0px;
+}
+.px-gutter {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+.page-scroll {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+.px-page {
+  padding-left: var(--gutter);
+  padding-right: calc(var(--gutter) - var(--sbw));
+}
+
+/* ───────────── Brand fills (plain linear gradients, portable) ───────────── */
+@utility bg-afterglow {
+  background-image: linear-gradient(100deg, #ffb35c 0%, #ff7a59 50%, #ff4f7b 100%);
+}
+/* Hover: lighter stops instead of a brightness filter (Slint has no filters). */
+@utility bg-afterglow-hi {
+  background-image: linear-gradient(100deg, #ffc278 0%, #ff8c6f 50%, #ff6690 100%);
+}
+@utility bg-afterglow-v {
+  background-image: linear-gradient(180deg, #ffb35c 0%, #ff7a59 55%, #ff4f7b 100%);
+}
+
+/* Dusk grade: the overlay recipes used on every photograph. Plain linear gradients. */
+.grade-left {
+  background-image: linear-gradient(90deg, rgb(12 14 20 / 0.96) 0%, rgb(12 14 20 / 0.82) 24%, rgb(12 14 20 / 0.32) 50%, rgb(12 14 20 / 0) 68%);
+}
+.grade-left-wide {
+  background-image: linear-gradient(90deg, rgb(7 8 12 / 0.95) 0%, rgb(7 8 12 / 0.86) 30%, rgb(7 8 12 / 0.4) 58%, rgb(7 8 12 / 0) 80%);
+}
+.grade-bottom {
+  background-image: linear-gradient(0deg, #07080c 0%, rgb(7 8 12 / 0.85) 24%, rgb(7 8 12 / 0) 58%);
+}
+.grade-card {
+  background-image: linear-gradient(0deg, rgb(7 8 12 / 0.96) 0%, rgb(7 8 12 / 0.72) 34%, rgb(7 8 12 / 0.12) 70%, rgb(7 8 12 / 0) 100%);
+}
+.grade-band {
+  background-image: linear-gradient(0deg, #0c0e14 0%, rgb(12 14 20 / 0.6) 40%, rgb(12 14 20 / 0.15) 100%);
+}
+.grade-top {
+  background-image: linear-gradient(180deg, rgb(7 8 12 / 0.7) 0%, rgb(7 8 12 / 0) 100%);
+}
+
+.selectable {
+  user-select: text;
+  cursor: auto;
+}
+
+/* Thin scrollbars for the few inner scrollers that remain (article modal, popovers). */
+.scroll-y {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+@keyframes toast-life {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Snapshot mode (?still): show final animation frames immediately. */
+html.still *, html.still *::before, html.still *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+}
+/* Keep the indeterminate scan visible as a static segment in stills. */
+html.still .animate-scan {
+  transform: translateX(110%);
+}

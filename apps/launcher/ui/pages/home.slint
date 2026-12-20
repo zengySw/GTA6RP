@@ -1,0 +1,433 @@
+// Home (prototype pages/Home.tsx): one dominant image, a title card in the
+// lower third, one quiet strip of news. Play lives in the dock.
+
+import { Theme } from "../theme/tokens.slint";
+import { UiState, Fmt, Shot, NewsItem } from "../state.slint";
+import { Ico, Dot, Photo, Thumb, Btn, TextLink, Skeleton, Para } from "../components/atoms.slint";
+
+component EventTicket inherits Rectangle {
+    height: 48px;
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: #ffffff26;
+    background: #07080cc7;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 16px;
+        HorizontalLayout {
+            alignment: start;
+            Text {
+                text: UiState.event-name;
+                color: Theme.fg;
+                font-size: Theme.text-small;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            Text {
+                text: UiState.offline ? " · сегодня в 21:00, по данным на \{UiState.synced-at}" : " · старт через ";
+                color: Theme.mute;
+                font-size: Theme.text-small;
+                vertical-alignment: center;
+            }
+            if !UiState.offline: Text {
+                text: Fmt.clock(UiState.event-left);
+                color: Theme.fg;
+                font-family: Theme.font-mono;
+                font-size: Theme.text-small;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 36px;
+            border-radius: Theme.r-thumb;
+            background: UiState.reminder ? Theme.coral.with-alpha(0.15) : remind.has-hover ? #ffffff24 : #ffffff17;
+            accessible-role: button;
+            accessible-label: UiState.reminder ? "Напомним" : "Напомнить";
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                Ico {
+                    y: (parent.height - self.height) / 2;
+                    name: UiState.reminder ? "bell-ring" : "bell-plus";
+                    size: 15px;
+                    tint: UiState.reminder ? Theme.coral : Theme.fg;
+                }
+                Text {
+                    text: UiState.reminder ? "Напомним" : "Напомнить";
+                    color: UiState.reminder ? Theme.coral : Theme.fg;
+                    font-size: Theme.text-small;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+            remind := TouchArea {
+                clicked => {
+                    if UiState.reminder {
+                        UiState.reminder = false;
+                        UiState.note("info", "Напоминание выключено", "");
+                    } else {
+                        UiState.reminder = true;
+                        UiState.note("success", "Напомним за 15 минут", "\{UiState.event-name} · сегодня в 21:00");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// First run: plain-text steps (not buttons); the install CTA is the dock primary.
+component FirstRunSteps inherits Rectangle {
+    in property <bool> compact;
+    property <bool> downloading: UiState.play.transfer && UiState.play.has-progress;
+    border-radius: Theme.r-ctl;
+    border-width: 1px;
+    border-color: #ffffff1a;
+    background: #07080cc7;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: root.compact ? 12px : 20px;
+        for step[i] in [
+            { title: "Выберите папку", text: "нужно 40,5 ГБ", state: root.downloading ? "done" : "now" },
+            { title: "Загрузка", text: root.downloading ? "\{Math.round(UiState.play.progress * 100)}% · можно на паузу" : "≈ 15 мин при 50 МБ/с", state: root.downloading ? "now" : "next" },
+            { title: "Играйте", text: "выберите сервер", state: "next" },
+        ]: HorizontalLayout {
+            spacing: root.compact ? 12px : 20px;
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: step.state == "now" ? Theme.coral.with-alpha(0.15) : step.state == "done" ? Theme.ok.with-alpha(0.15) : #ffffff14;
+                    if step.state == "done": Ico {
+                        name: "check";
+                        size: 14px;
+                        tint: Theme.ok;
+                    }
+                    if step.state != "done": Text {
+                        text: i + 1;
+                        color: step.state == "now" ? Theme.coral : Theme.mute;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.text-small;
+                        font-weight: 500;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: step.title;
+                        color: step.state == "next" ? Theme.fg-2 : Theme.fg;
+                        font-size: Theme.text-body;
+                        font-weight: 500;
+                    }
+                    Text {
+                        text: step.text;
+                        color: Theme.mute;
+                        font-size: Theme.text-small;
+                    }
+                }
+            }
+            if i < 2: Rectangle {
+                width: root.compact ? 16px : 32px;
+                Rectangle {
+                    height: 1px;
+                    background: #ffffff33;
+                }
+            }
+        }
+    }
+}
+
+component PulseLine inherits HorizontalLayout {
+    spacing: 10px;
+    alignment: start;
+    Dot {
+        y: (parent.height - self.height) / 2;
+        tone: UiState.offline ? "neutral" : "ok";
+        size: 7px;
+        ring: !UiState.offline;
+    }
+    if UiState.offline: Text {
+        text: "Нет сети · данные на \{UiState.synced-at}";
+        color: Theme.fg-2;
+        font-size: Theme.text-small;
+    }
+    if !UiState.offline: HorizontalLayout {
+        Text {
+            text: Fmt.ru(UiState.players-online);
+            color: Theme.fg;
+            font-size: Theme.text-small;
+            font-weight: 500;
+        }
+        Text {
+            text: " \{Fmt.players(UiState.players-online)} сейчас в городе · \{UiState.servers-open} из \{UiState.servers-total} серверов открыты";
+            color: Theme.fg-2;
+            font-size: Theme.text-small;
+        }
+    }
+}
+
+component Teaser inherits Rectangle {
+    in property <NewsItem> item;
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+    background: touch.has-hover ? Theme.night-850 : #0c0e14e6;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    animate background, border-color { duration: Theme.hover; }
+    HorizontalLayout {
+        padding: 10px;
+        padding-right: 16px;
+        spacing: 16px;
+        Thumb {
+            width: 112px;
+            height: 76px;
+            shot: root.item.shot;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.item.category;
+                    color: Theme.coral;
+                    font-size: Theme.text-cap;
+                    font-weight: 500;
+                }
+                Text {
+                    text: root.item.date;
+                    color: Theme.mute;
+                    font-size: Theme.text-cap;
+                }
+                if !root.item.read: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.coral;
+                }
+            }
+            Para {
+                text: root.item.title;
+                color: Theme.fg;
+                font-size: Theme.text-ui;
+                font-weight: 600;
+                line-height: 1.375;
+                max-lines: 2;
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            UiState.open-article(root.item.idx);
+        }
+    }
+}
+
+component NewsStrip inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        padding-right: -8px;
+        Text {
+            text: "Свежее в городе";
+            color: Theme.fg;
+            font-size: Theme.text-h3;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        TextLink {
+            text: "Все новости";
+            icon: "arrow-right";
+            clicked => {
+                UiState.go("news");
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        for i in UiState.loading ? 3 : 0: Rectangle {
+            horizontal-stretch: 1;
+            height: 98px;
+            border-radius: Theme.r-card;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: #0c0e14e6;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 16px;
+                Skeleton {
+                    width: 112px;
+                    height: 76px;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Skeleton {
+                        width: 112px;
+                        height: 12px;
+                    }
+                    Skeleton {
+                        height: 16px;
+                    }
+                    Skeleton {
+                        width: 60%;
+                        height: 16px;
+                    }
+                }
+            }
+        }
+        if !UiState.loading: HorizontalLayout {
+            spacing: 16px;
+            for item in UiState.news-home: Teaser {
+                width: (root.width - 32px) / 3;
+                height: 98px;
+                item: item;
+            }
+        }
+    }
+}
+
+export component HomePage inherits Rectangle {
+    in property <length> win-w;
+    in property <length> win-h;
+    property <bool> compact: root.win-w < Theme.compact-below;
+    property <length> gutter: Theme.gutter(root.win-w);
+    property <bool> first-run: UiState.installed-version == "";
+    background: Theme.night-950;
+    clip: true;
+    Photo {
+        shot: { img: 0, fx: 0.72, fy: 0.58, zoom: 1 };
+    }
+    Rectangle {
+        background: Theme.grade-left;
+    }
+    Rectangle {
+        background: Theme.grade-bottom;
+    }
+    Rectangle {
+        y: 0;
+        height: 112px;
+        background: Theme.grade-top;
+    }
+    VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        padding-top: max(24px, min(64px, root.win-h * 0.05));
+        padding-bottom: 28px;
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 16px;
+        }
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                max-width: 720px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 14px;
+                        border-width: 1px;
+                        border-color: #ffffff26;
+                        background: #07080cc7;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: Theme.coral;
+                            }
+                            Text {
+                                text: root.first-run ? "Добро пожаловать" : UiState.season-label;
+                                color: Theme.fg;
+                                font-size: Theme.text-small;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.first-run ? "Осталось установить клиент" : UiState.season-until;
+                        color: Theme.fg-2;
+                        font-size: Theme.text-small;
+                        vertical-alignment: center;
+                    }
+                }
+                // Hero title, line-height 1 (two lines set explicitly).
+                VerticalLayout {
+                    padding-top: 20px;
+                    spacing: 0;
+                    for line in [root.first-run ? "Город ждёт" : UiState.season-title-1, root.first-run ? "твою историю" : UiState.season-title-2]: Text {
+                        height: Theme.hero-size(root.win-w);
+                        text: line;
+                        color: Theme.fg;
+                        font-family: Theme.font-display;
+                        font-size: Theme.hero-size(root.win-w);
+                        font-weight: 600;
+                        letter-spacing: -0.035 * Theme.hero-size(root.win-w);
+                        vertical-alignment: center;
+                    }
+                }
+                if root.win-h > 760px: HorizontalLayout {
+                    padding-top: 20px;
+                    alignment: start;
+                    Para {
+                        max-width: 480px;
+                        text: root.first-run ? "Живая экономика, госструктуры, семьи и сотни историй каждую ночь." : UiState.season-lead;
+                        font-size: Theme.text-lead;
+                        line-height: 1.55;
+                    }
+                }
+                if root.first-run: HorizontalLayout {
+                    padding-top: 32px;
+                    alignment: start;
+                    FirstRunSteps {
+                        compact: root.compact;
+                    }
+                }
+                if !root.first-run: HorizontalLayout {
+                    padding-top: 32px;
+                    spacing: 12px;
+                    alignment: start;
+                    Btn {
+                        text: "О сезоне";
+                        variant: "glass";
+                        size: "lg";
+                        icon-right: "arrow-right";
+                        icon-size: 17px;
+                        clicked => {
+                            UiState.open-article(0);
+                        }
+                    }
+                    EventTicket { }
+                }
+                HorizontalLayout {
+                    padding-top: 24px;
+                    alignment: start;
+                    PulseLine { }
+                }
+            }
+        }
+        if root.win-h > 640px: VerticalLayout {
+            padding-top: max(32px, min(80px, root.win-h * 0.06));
+            NewsStrip { }
+        }
+    }
+}

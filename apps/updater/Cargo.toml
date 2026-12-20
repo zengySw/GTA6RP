@@ -1,0 +1,19 @@
+[package]
+name = "gta6rp-updater"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gta6rp-domain = { path = "../../crates/domain" }
+gta6rp-installation = { path = "../../crates/installation" }
+gta6rp-update-engine = { path = "../../crates/update-engine" }
+gta6rp-verification = { path = "../../crates/verification" }
+hex = "0.4"
+serde_json = "1.0"
+sha2 = "0.11"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true
