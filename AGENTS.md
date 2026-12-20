@@ -3,7 +3,7 @@
 ## Scope
 
 - Follow `PLAN.md` as the product and architecture roadmap.
-- The first client is a Windows 10/11 x64 Rust desktop application using Slint.
+- The first client on the `linux` branch is a Linux x86_64 Rust desktop application using Slint (Wayland/X11); the shared code keeps the Windows 10/11 x64 build working.
 - Until an official PC release and a lawful integration path are validated, use synthetic fixtures only. Do not claim GTA VI support or include game binaries.
 - Do not implement game modification, code injection, anti-cheat bypass, or DRM bypass.
 

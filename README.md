@@ -1,9 +1,10 @@
 # GTA6RP Launcher
 
-Rust-first desktop launcher prototype для Windows 10/11 x64 с Axum API бэкендом.
+Rust-first desktop launcher prototype для **Linux x86_64** (ветка `linux`) с Axum API бэкендом.
 Клиент на Slint, сейчас в режиме synthetic fixture — не устанавливает и не запускает
 настоящую GTA VI. До официального PC-релиза и валидации законного пути интеграции
-используются только синтетические фикстуры.
+используются только синтетические фикстуры. Код остаётся кроссплатформенным: сборка
+под Windows сохраняется, но эта ветка проверяется и поставляется в первую очередь для Linux.
 
 ## Стек технологий
 
@@ -19,30 +20,34 @@ Rust-first desktop launcher prototype для Windows 10/11 x64 с Axum API бэ�
 | Serialization | Serde |
 | Logging | tracing |
 | Hashing | SHA-256, Argon2id |
-| Build | cargo (edition 2024, rust 1.95+) |
+| Build | cargo (edition 2024, rust 1.95+; toolchain 1.100.0) |
 
 ## Структура репозитория
 
 ```
 gta6rp/
-├── Cargo.toml                 # Рабочая область (workspace) с 6 crates
+├── Cargo.toml                 # Workspace (лаунчер, updater, manifest tool, API, crates)
 ├── PLAN.md                    # Главный план разработки (11 фаз)
 ├── AGENTS.md                  # Инструкции для агентов-разработчиков
 ├── README.md                  # Этот файл
 ├── apps/
 │   ├── api/                   # Axum бэкенд (auth, health, OpenAPI, PostgreSQL)
-│   └── launcher/              # Slint десктоп-клиент (main, auth_client, UI)
+│   ├── launcher/              # Slint десктоп-клиент (main, auth_client, UI)
+│   ├── manifest-tool/         # gta6rp-manifest: build/sign/verify/check
+│   └── updater/               # gta6rp-updater: установка обновлений и откат
 ├── crates/
-│   ├── domain/                # Чистый домен: ScreenState, RelativePath, Settings
-│   ├── application/           # ApplicationCore, EventBus, CancellationToken, LocalStatePort
-│   ├── installation/          # SafeRoot, безопасная запись файлов, free space check
-│   └── local-store/           # SQLite локальное состояние, миграции, восстановление
-├── docs/
-│   ├── architecture/          # OVERVIEW.md, PHASE_C_INTEGRATION.md, DECISIONS_REQUIRED.md
-│   ├── api/                   # openapi.yaml
-│   ├── database/              # SCHEMA.md
-│   ├── decisions/             # ADR-0001..ADR-0005
-│   └── audit/                 # Полный аудит кодовой базы
+│   ├── domain/                # ScreenState, RelativePath, Settings
+│   ├── application/           # ApplicationCore, EventBus, CancellationToken
+│   ├── installation/          # SafeRoot, атомарная запись, free space
+│   ├── local-store/           # SQLite локальное состояние
+│   ├── download-engine/       # загрузка пакетов
+│   ├── manifest-engine/       # схема и валидация manifest
+│   ├── verification/          # Ed25519-подписи и наборы ключей
+│   ├── update-engine/         # проверка релизов и handoff в updater
+│   └── game-provider/         # интеграция с игровым клиентом (fixtures)
+├── packaging/linux/           # .desktop-файл для Linux
+├── scripts/linux/             # run/build/install/package для Linux
+├── docs/                      # архитектура, API, БД, ADR, аудит
 ├── infrastructure/compose/    # Docker Compose для PostgreSQL
 └── graphify-out/              # Граф знаний (граф кодовой базы)
 ```
@@ -64,15 +69,27 @@ gta6rp/
 - **`crates/application`** — оцияфно-независимые примитивы: `ApplicationCore` (редуктор состояний вне UI-потока), `EventBus` (broadcast канал событий), `CancellationToken`, `ShutdownSupervisor`, `LocalStatePort` (порт для локального состояния).
 - **`crates/installation`** — безопасная запись файлов в канонизированный корень (`SafeRoot`), отказ от симлинков, атомарная запись через temp-файл + rename, проверка свободного места.
 - **`crates/local-store`** — SQLite через SQLx: настройки, выбранный путь установки, активный manifest ID, чекпоинты скачивания, восстановление после аварийного завершения.
-- **`apps/launcher`** — Slint UI, точка входа, `auth_client` (регистрация/логин/refresh/logout, Windows Credential Manager), мост `ApplicationCore → Slint` через `invoke_from_event_loop`.
+- **`apps/launcher`** — Slint UI, точка входа, `auth_client` (регистрация/логин/refresh/logout; токен хранится в системном защищённом хранилище: Secret Service на Linux, Credential Manager на Windows, с in-memory fallback), мост `ApplicationCore → Slint` через `invoke_from_event_loop`.
 - **`apps/api`** — Axum API: регистрация, логин, refresh-токены с ротацией, `/users/me`, health, OpenAPI, CORS, rate limiting, graceful shutdown.
 
-## Быстрый старт
+## Быстрый старт на Linux
 
 ### Требования
 
-- Rust 1.100.0 с `rustfmt` и `clippy`
-- Windows 10/11 x64 (целевая платформа UI, разработка возможна и на Linux)
+- Linux x86_64 с графической сессией Wayland или X11
+- Rust 1.95+ (в репозитории закреплён 1.100.0 в `rust-toolchain.toml`) с `rustfmt` и `clippy`
+- Системные библиотеки для Slint/winit:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev
+```
+
+Для Fedora:
+
+```sh
+sudo dnf install fontconfig-devel libxkbcommon-devel wayland-devel libX11-devel libxcb-devel
+```
 
 ### Сборка и запуск
 
@@ -89,12 +106,42 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 # Запустить все тесты
 cargo test --workspace
 
-# Запустить лаунчер
+# Запустить лаунчер (из workspace)
+./scripts/linux/run.sh
+# или напрямую
 cargo run -p gta6rp-launcher
 
 # Запустить API бэкенд (требуется PostgreSQL)
 cargo run -p gta6rp-api
 ```
+
+### Release-сборка и установка
+
+```sh
+# Собрать dist/gta6rp-linux-x86_64/ и tar.gz, а также update zip
+./scripts/linux/build-release.sh
+
+# Установить для текущего пользователя (~/.local/share/gta6rp + .desktop)
+./scripts/linux/install.sh
+```
+
+`build-release.sh` кладёт рядом `gta6rp-launcher`, `gta6rp-updater`, `dreamrp.desktop` и иконку.
+`install.sh` не требует root: копирует файлы в `$XDG_DATA_HOME/gta6rp` (по умолчанию
+`~/.local/share/gta6rp`), а ярлык — в `$XDG_DATA_HOME/applications/dreamrp.desktop`.
+После установки лаунчер запускается из меню приложений или командой
+`${XDG_DATA_HOME:-$HOME/.local/share}/gta6rp/gta6rp-launcher`.
+
+### Linux-интеграция
+
+- Окно: frameless-режим с собственными кнопками на Wayland и X11; при проблемах с
+  композитором можно вернуть системную рамку: `GTA6RP_WINDOW_FRAME=native`.
+- Локальное состояние: `$XDG_CONFIG_HOME/gta6rp/launcher.db` (по умолчанию
+  `~/.config/gta6rp/launcher.db`), обновления — в `.../updates/`.
+- Refresh-токен: Secret Service, если он доступен; иначе токен живёт только в памяти
+  (вход работает, но сессия не запоминается после закрытия).
+- Обновление лаунчера: `gta6rp-updater` запускается рядом с лаунчером, проверяет
+  подпись метаданных релиза и дайджест пакета, атомарно устанавливает файлы с
+  сохранением executable-бита и откатывается при неудачном запуске.
 
 Для локальной разработки скопируйте `.env.example` в `.env` и настройте `POSTGRES_PASSWORD` и `DATABASE_URL`:
 
@@ -107,6 +154,17 @@ cargo run -p gta6rp-api
 
 Launcher соединяется с `GTA6RP_API_BASE_URL` (по умолчанию `http://127.0.0.1:8080/api/v1`).
 
+### Headless-проверка UI
+
+Для проверки отрисовки без окна на Linux:
+
+```sh
+GTA6RP_SNAP_HEADLESS=1 GTA6RP_SNAPSHOT_DIR=/tmp/gta6rp-snapshots \
+  cargo run -p gta6rp-launcher --features dev-snapshots
+```
+
+Кадры экранов сохраняются в PPM в указанном каталоге.
+
 ## Дорожная карта
 
 Проект разделён на 11 фаз (см. `PLAN.md`):
@@ -118,12 +176,12 @@ Launcher соединяется с `GTA6RP_API_BASE_URL` (по умолчани�
 | 2 | Backend Foundation | Частично (API реализован, контрактные тесты не начато) |
 | 3 | Accounts & Security | Частично (auth реализован, RBAC нет) |
 | 4 | Rust Core & Local State | В процессе (ApplicationCore, LocalStore подключены) |
-| 5 | Download Engine | Не начато |
-| 6 | Manifest, Verification & Installation | Не начато |
+| 5 | Download Engine | Частично (движок и очередь реализованы) |
+| 6 | Manifest, Verification & Installation | Частично (manifest tool, Ed25519, установка и откат) |
 | 7 | Game Manager | Не начато |
-| 8 | Launcher Updates & Releases | Не начато |
+| 8 | Launcher Updates & Releases | Частично (updater, подписанные релизы, handoff) |
 | 9 | Servers, News & Settings | Не начато |
-| 10 | Admin API & Admin Panel | Не начато |
+| 10 | Admin API & Admin Panel | Частично (manifest tool; Admin API нет) |
 | 11 | QA, Security & Release Candidate | Не начато |
 
 ## Важные ограничения

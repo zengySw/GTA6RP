@@ -336,6 +336,37 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn keeps_the_executable_bit_of_a_unix_entry() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = TestDir::new("exec-mode");
+        let archive_path = directory.path.join("package.zip");
+        let file = fs::File::create(&archive_path).expect("create archive");
+        let mut writer = ZipWriter::new(file);
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored)
+            .unix_permissions(0o755);
+        writer
+            .start_file("gta6rp-launcher", options)
+            .expect("start entry");
+        writer.write_all(b"binary").expect("write entry");
+        writer.finish().expect("finish archive");
+
+        let destination = directory.path.join("staging");
+        extract(&archive_path, &destination).expect("extract");
+        let mode = fs::metadata(destination.join("gta6rp-launcher"))
+            .expect("read extracted file")
+            .permissions()
+            .mode();
+        assert_ne!(
+            mode & 0o111,
+            0,
+            "the executable bit must survive extraction"
+        );
+    }
+
     #[test]
     fn rejects_a_package_with_too_many_entries() {
         let directory = TestDir::new("entries");

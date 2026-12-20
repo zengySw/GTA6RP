@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=GTA6RP Launcher
+Comment=GTA6RP launcher prototype (synthetic fixtures)
+Exec=@BINDIR@/gta6rp-launcher
+TryExec=@BINDIR@/gta6rp-launcher
+Icon=gta6rp
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=dreamrp

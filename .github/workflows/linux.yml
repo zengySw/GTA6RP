@@ -1,0 +1,35 @@
+name: Linux release
+
+on:
+  push:
+    branches: [linux]
+  pull_request:
+    branches: [linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - name: Linux build and desktop entry tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev desktop-file-utils
+      - run: scripts/linux/build-release.sh
+      - name: Validate the desktop entry
+        run: |
+          data="$(mktemp -d)"
+          XDG_DATA_HOME="$data" scripts/linux/install.sh
+          desktop-file-validate "$data/applications/dreamrp.desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gta6rp-linux-x86_64
+          path: |
+            dist/gta6rp-linux-x86_64/
+            dist/gta6rp-linux-x86_64-*.tar.gz
+            dist/gta6rp-linux-x86_64-update.zip

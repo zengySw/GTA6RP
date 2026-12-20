@@ -21,6 +21,13 @@ target
 # Local agent/session state
 .opencode/
 
+# Local release bundles
+/dist/
+
+# Python bytecode from helper scripts
+__pycache__/
+*.pyc
+
 # Design prototype build artifacts (sources stay tracked)
 design/gta-6-rp-launcher-design/node_modules/
 design/gta-6-rp-launcher-design/dist/

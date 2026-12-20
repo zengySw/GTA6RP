@@ -480,6 +480,8 @@ pub const fn os_name() -> &'static str {
         "Windows"
     } else if cfg!(target_os = "macos") {
         "macOS"
+    } else if cfg!(target_os = "linux") {
+        "Linux"
     } else {
         "системой"
     }
@@ -774,5 +776,14 @@ mod tests {
         assert_eq!(list[0].free_text.as_str(), "120 ГБ");
         assert!(list[0].reason.is_empty());
         assert!(!list[2].reason.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_platform_is_reported() {
+        assert_eq!(os_name(), "Linux");
+        let list = places("/home/u/Games/DreamRP", Some(120));
+        assert_eq!(list[1].path.as_str(), "/mnt/library/DreamRP");
+        assert_eq!(list[2].path.as_str(), "/opt/DreamRP");
     }
 }
