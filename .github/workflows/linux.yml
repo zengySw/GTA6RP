@@ -20,6 +20,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev desktop-file-utils
+      - name: Validate helper scripts
+        run: bash -n scripts/linux/*.sh
       - run: scripts/linux/build-release.sh
       - name: Validate the desktop entry
         run: |

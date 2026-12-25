@@ -377,6 +377,11 @@ dry-run check для изменённых/отсутствующих/лишни�
   `packaging/linux/dreamrp.desktop` (id совпадает с Wayland app_id `dreamrp`)
 - CI: `.github/workflows/linux.yml` (release bundle, установка в temp XDG,
   `desktop-file-validate`, artifact)
+- Backend: `scripts/linux/run-api.sh` загружает `.env` без shell-выполнения
+  значений и при наличии поднимает пользовательский PostgreSQL 18.7
+  (`~/.local/share/gta6rp-dev`). Проверено: `/api/v1/health` — 200,
+  register → login → `/users/me` → refresh с ротацией → logout →
+  отозванный access-токен получает 401
 - Проверено на Linux: `cargo test --workspace` (299 тестов), release-сборка,
   headless-рендер `home.ppm` 1440x900, запуск установленного лаунчера в
   Wayland-сессии (создаёт `launcher.db`), manifest tool `build/sign/check` с

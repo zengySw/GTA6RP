@@ -111,8 +111,8 @@ cargo test --workspace
 # или напрямую
 cargo run -p gta6rp-launcher
 
-# Запустить API бэкенд (требуется PostgreSQL)
-cargo run -p gta6rp-api
+# Запустить API бэкенд (требуется PostgreSQL; читает .env)
+./scripts/linux/run-api.sh
 ```
 
 ### Release-сборка и установка
@@ -143,16 +143,23 @@ cargo run -p gta6rp-api
   подпись метаданных релиза и дайджест пакета, атомарно устанавливает файлы с
   сохранением executable-бита и откатывается при неудачном запуске.
 
-Для локальной разработки скопируйте `.env.example` в `.env` и настройте `POSTGRES_PASSWORD` и `DATABASE_URL`:
+API-бэкенд читает настройки из переменных окружения и сам `.env` не загружает.
+`scripts/linux/run-api.sh` загружает `.env` без выполнения shell-кода и, если установлен
+пользовательский PostgreSQL (`$HOME/.local/share/gta6rp-dev/{pg,data}`, переопределяется
+`GTA6RP_PG_BIN` и `GTA6RP_PGDATA`), запускает его перед API.
+
+Для PostgreSQL через Docker Compose скопируйте `.env.example` в `.env`, настройте
+`POSTGRES_PASSWORD` и `DATABASE_URL` и поднимите базу:
 
 ```sh
 cp .env.example .env
 docker compose -f infrastructure/compose/docker-compose.yml up -d postgres
-export DATABASE_URL=postgres://gta6rp:your-password@127.0.0.1:54329/gta6rp
-cargo run -p gta6rp-api
+./scripts/linux/run-api.sh
 ```
 
-Launcher соединяется с `GTA6RP_API_BASE_URL` (по умолчанию `http://127.0.0.1:8080/api/v1`).
+Лаунчер не запускает backend сам: `GTA6RP_API_BASE_URL` по умолчанию указывает на
+`http://127.0.0.1:8080/api/v1`. Если API или PostgreSQL не запущены, вход покажет
+«Сервис аккаунтов недоступен. Проверьте подключение.».
 
 ### Headless-проверка UI
 
